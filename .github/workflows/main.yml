@@ -11,12 +11,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Install build dependencies
+      - name: Install build dependencies & compiler
         run: |
           sudo apt-get update -y
           sudo apt-get install -y \
-            bc bison build-essential ccache curl flex git libssl-dev \
-            libelf-dev libncurses5-dev unzip zip zstd python3 wget
+            bc bison build-essential ccache clang lld llvm \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi \
+            curl flex git libssl-dev libelf-dev libncurses5-dev \
+            unzip zip zstd python3 wget
 
       - name: Checkout kernel source
         uses: actions/checkout@v4
@@ -28,27 +31,6 @@ jobs:
         run: |
           cd kernel_src
           curl -LSs "https://githubusercontent.com" | bash -
-
-      - name: Apply Kali NetHunter 5.4 Patches (GitHub Mirror)
-        run: |
-          git clone --depth=1 https://github.com nh_patches || true
-          cd kernel_src
-          if [ -d "../nh_patches/patches/5.4" ]; then
-            patch -p1 < ../nh_patches/patches/5.4/add-wifi-injection-5.4.patch || true
-            patch -p1 < ../nh_patches/patches/5.4/add-hid-gadget-5.4.patch || true
-          fi
-
-      - name: Setup Neutron Clang toolchain
-        run: |
-          mkdir -p clang
-          cd clang
-          curl -s https://github.com \
-            | grep "browser_download_url.*tar.zst" \
-            | cut -d '"' -f 4 \
-            | wget -qi -
-          tar -I zstd -xf *.tar.zst
-          rm -f *.tar.zst
-          cd ..
 
       - name: Checkout AnyKernel3
         run: |
@@ -64,7 +46,6 @@ jobs:
         env:
           ARCH: arm64
           SUBARCH: arm64
-          PATH: ${{ github.workspace }}/clang/bin:/usr/bin:${{ env.PATH }}
         run: |
           cd kernel_src
           export KBUILD_BUILD_USER="MonsterBuilder"
@@ -138,3 +119,4 @@ jobs:
         with:
           name: NetHunter-KSU-Monster-redwood
           path: NetHunter-KSU-Monster-redwood.zip
+          
