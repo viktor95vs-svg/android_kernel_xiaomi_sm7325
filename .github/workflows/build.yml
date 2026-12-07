@@ -1,0 +1,123 @@
+name: Build NetHunter + KSU Monster Kernel (redwood)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - kernel.lnx.5.4.r1-rel
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install build dependencies & compiler
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            bc bison build-essential ccache clang lld llvm \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi \
+            curl flex git libssl-dev libelf-dev libncurses5-dev \
+            unzip zip zstd python3 wget
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          path: kernel_src
+          fetch-depth: 1
+
+      - name: Integrate KernelSU-Next
+        run: |
+          cd kernel_src
+          KSU_URL="https://githubusercontent.com"/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh
+          curl -LSs "$KSU_URL" | bash -
+
+      - name: Checkout AnyKernel3
+        run: |
+          AK_URL="https://github.com"/osm0sis/AnyKernel3.git
+          git clone --depth=1 "$AK_URL" anykernel
+
+      - name: Configure AnyKernel3 for redwood
+        run: |
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/' anykernel/anykernel.sh
+          sed -i 's/device.name1=.*/device.name1=redwood/' anykernel/anykernel.sh
+          sed -i 's/device.name2=.*/device.name2=POCO X5 Pro 5G/' anykernel/anykernel.sh
+
+      - name: Configure defconfig & Compile kernel
+        env:
+          ARCH: arm64
+          SUBARCH: arm64
+        run: |
+          cd kernel_src
+          export KBUILD_BUILD_USER="MonsterBuilder"
+          export KBUILD_BUILD_HOST="GitHubCloud"
+
+          if [ -f "arch/arm64/configs/vendor/redwood_defconfig" ]; then
+            DEFCONFIG="vendor/redwood_defconfig"
+          elif [ -f "arch/arm64/configs/redwood_defconfig" ]; then
+            DEFCONFIG="redwood_defconfig"
+          elif [ -f "arch/arm64/configs/vendor/sm7325_defconfig" ]; then
+            DEFCONFIG="vendor/sm7325_defconfig"
+          else
+            DEFCONFIG="sm7325_defconfig"
+          fi
+
+          echo "Nutze Defconfig: $DEFCONFIG"
+          make -j$(nproc) O=out ARCH=arm64 "$DEFCONFIG"
+
+          ./scripts/config --file out/.config \
+            -e CONFIG_KSU \
+            -e CONFIG_USB_G_HID \
+            -e CONFIG_USB_CONFIGFS_F_HID \
+            -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE \
+            -e CONFIG_USB_CONFIGFS_RNDIS \
+            -e CONFIG_CFG80211 \
+            -e CONFIG_MAC80211 \
+            -e CONFIG_MAC80211_MESH \
+            -m CONFIG_MT76x2U \
+            -m CONFIG_RT2800USB \
+            -m CONFIG_USB_AIRSPY \
+            -m CONFIG_USB_HACKRF \
+            -e CONFIG_BT_HCIBTUSB \
+            -e CONFIG_BT_RFCOMM
+
+          make -j$(nproc) O=out ARCH=arm64 olddefconfig
+
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC=clang \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            READELF=llvm-readelf \
+            OBJSIZE=llvm-size \
+            STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
+      - name: Package flashable AnyKernel3 ZIP
+        run: |
+          if [ -f "kernel_src/out/arch/arm64/boot/Image.gz" ]; then
+            cp kernel_src/out/arch/arm64/boot/Image.gz anykernel/Image.gz
+          elif [ -f "kernel_src/out/arch/arm64/boot/Image" ]; then
+            cp kernel_src/out/arch/arm64/boot/Image anykernel/Image
+          fi
+
+          if [ -f "kernel_src/out/arch/arm64/boot/dtbo.img" ]; then
+            cp kernel_src/out/arch/arm64/boot/dtbo.img anykernel/dtbo.img
+          fi
+
+          if [ -f "kernel_src/out/arch/arm64/boot/dts/qcom/sm7325-redwood.dtb" ]; then
+            cp kernel_src/out/arch/arm64/boot/dts/qcom/sm7325-redwood.dtb anykernel/dtb
+          fi
+
+          cd anykernel
+          zip -r9 ../NetHunter-KSU-Monster-redwood.zip . -x ".git*" "README.md"
+
+      - name: Upload flashable ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetHunter-KSU-Monster-redwood
+          path: NetHunter-KSU-Monster-redwood.zip
