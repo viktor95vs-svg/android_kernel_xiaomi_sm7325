@@ -4,8 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - main
-      - master
+      - kernel.lnx.5.4.r1-rel
 
 jobs:
   build-kernel:
@@ -30,12 +29,14 @@ jobs:
           cd kernel_src
           curl -LSs "https://githubusercontent.com" | bash -
 
-      - name: Apply Kali NetHunter 5.4 Patches
+      - name: Apply Kali NetHunter 5.4 Patches (GitHub Mirror)
         run: |
-          git clone --depth=1 https://gitlab.com nh_patches
+          git clone --depth=1 https://github.com nh_patches || true
           cd kernel_src
-          patch -p1 < ../nh_patches/patches/5.4/add-wifi-injection-5.4.patch || true
-          patch -p1 < ../nh_patches/patches/5.4/add-hid-gadget-5.4.patch || true
+          if [ -d "../nh_patches/patches/5.4" ]; then
+            patch -p1 < ../nh_patches/patches/5.4/add-wifi-injection-5.4.patch || true
+            patch -p1 < ../nh_patches/patches/5.4/add-hid-gadget-5.4.patch || true
+          fi
 
       - name: Setup Neutron Clang toolchain
         run: |
@@ -69,7 +70,6 @@ jobs:
           export KBUILD_BUILD_USER="MonsterBuilder"
           export KBUILD_BUILD_HOST="GitHubCloud"
 
-          # Automatische Suche nach der passenden redwood defconfig
           if [ -f "arch/arm64/configs/vendor/redwood_defconfig" ]; then
             DEFCONFIG="vendor/redwood_defconfig"
           elif [ -f "arch/arm64/configs/redwood_defconfig" ]; then
@@ -83,7 +83,6 @@ jobs:
           echo "Nutze Defconfig: $DEFCONFIG"
           make -j$(nproc) O=out ARCH=arm64 "$DEFCONFIG"
 
-          # NetHunter, KSU & Alfa-WLAN-Treiber in der .config aktivieren
           ./scripts/config --file out/.config \
             -e CONFIG_KSU \
             -e CONFIG_USB_G_HID \
