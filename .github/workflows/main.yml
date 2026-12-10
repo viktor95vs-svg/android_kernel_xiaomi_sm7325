@@ -52,13 +52,6 @@ jobs:
           export KBUILD_BUILD_HOST="GitHubCloud"
 
           DEFCONFIG="vendor/xiaomi_stock_defconfig"
-          elif [ -f "arch/arm64/configs/redwood_defconfig" ]; then
-            DEFCONFIG="redwood_defconfig"
-          elif [ -f "arch/arm64/configs/vendor/sm7325_defconfig" ]; then
-            DEFCONFIG="vendor/sm7325_defconfig"
-          else
-            DEFCONFIG="sm7325_defconfig"
-          fi
 
           echo "Nutze Defconfig: $DEFCONFIG"
           make -j$(nproc) O=out ARCH=arm64 "$DEFCONFIG"
