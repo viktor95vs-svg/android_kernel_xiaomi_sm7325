@@ -2,23 +2,19 @@ name: Build NetHunter + KSU Monster Kernel (redwood)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - kernel.lnx.5.4.r1-rel
 
 jobs:
   build-kernel:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
-      - name: Install build dependencies & compiler
+      - name: Install build dependencies
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y \
-            bc bison build-essential ccache clang lld llvm \
+          sudo apt-get install -y bc bison build-essential ccache clang lld llvm \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi \
-            curl flex git libssl-dev libelf-dev libncurses5-dev \
+            curl flex git libssl-dev libelf-dev libncurses-dev \
             unzip zip zstd python3 wget
 
       - name: Checkout kernel source
@@ -38,9 +34,12 @@ jobs:
 
       - name: Configure AnyKernel3 for redwood
         run: |
-          sed -i 's/do.devicecheck=1/do.devicecheck=0/' anykernel/anykernel.sh
-          sed -i 's/device.name1=.*/device.name1=redwood/' anykernel/anykernel.sh
-          sed -i 's/device.name2=.*/device.name2=POCO X5 Pro 5G/' anykernel/anykernel.sh
+          sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
+
+      - name: Show available defconfigs
+        run: |
+          cd kernel_src
+          ls arch/arm64/configs/vendor/ | grep -i -E "gki|xiaomi|redwood|stock"
 
       - name: Configure defconfig & Compile kernel
         env:
@@ -51,26 +50,23 @@ jobs:
           export KBUILD_BUILD_USER="MonsterBuilder"
           export KBUILD_BUILD_HOST="GitHubCloud"
 
-          DEFCONFIG="vendor/xiaomi_stock_defconfig"
-
-          echo "Nutze Defconfig: $DEFCONFIG"
-          make -j$(nproc) O=out ARCH=arm64 "$DEFCONFIG"
+          # GKI Build: Basis + Xiaomi + Redwood Fragment
+          make -j$(nproc) O=out ARCH=arm64 vendor/gki_defconfig
+          ./scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/xiaomi-qgki_defconfig arch/arm64/configs/vendor/redwood-fragment.config
 
           ./scripts/config --file out/.config \
             -e CONFIG_KSU \
+            -e CONFIG_USB_CONFIGFS \
+            -e CONFIG_USB_GADGET \
             -e CONFIG_USB_G_HID \
             -e CONFIG_USB_CONFIGFS_F_HID \
             -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE \
             -e CONFIG_USB_CONFIGFS_RNDIS \
             -e CONFIG_CFG80211 \
             -e CONFIG_MAC80211 \
-            -e CONFIG_MAC80211_MESH \
-            -m CONFIG_MT76x2U \
-            -m CONFIG_RT2800USB \
-            -m CONFIG_USB_AIRSPY \
-            -m CONFIG_USB_HACKRF \
-            -e CONFIG_BT_HCIBTUSB \
-            -e CONFIG_BT_RFCOMM
+            -e CONFIG_PACKET \
+            -e CONFIG_TUN \
+            -e CONFIG_UHID
 
           make -j$(nproc) O=out ARCH=arm64 olddefconfig
 
@@ -80,10 +76,6 @@ jobs:
             AR=llvm-ar \
             NM=llvm-nm \
             OBJCOPY=llvm-objcopy \
-            OBJDUMP=llvm-objdump \
-            READELF=llvm-readelf \
-            OBJSIZE=llvm-size \
-            STRIP=llvm-strip \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 
@@ -93,16 +85,14 @@ jobs:
             cp kernel_src/out/arch/arm64/boot/Image.gz anykernel/Image.gz
           elif [ -f "kernel_src/out/arch/arm64/boot/Image" ]; then
             cp kernel_src/out/arch/arm64/boot/Image anykernel/Image
+          else
+            echo "KEIN IMAGE GEFUNDEN"
+            ls -R kernel_src/out/arch/arm64/boot/ | head -n 100
+            exit 1
           fi
-
           if [ -f "kernel_src/out/arch/arm64/boot/dtbo.img" ]; then
             cp kernel_src/out/arch/arm64/boot/dtbo.img anykernel/dtbo.img
           fi
-
-          if [ -f "kernel_src/out/arch/arm64/boot/dts/qcom/sm7325-redwood.dtb" ]; then
-            cp kernel_src/out/arch/arm64/boot/dts/qcom/sm7325-redwood.dtb anykernel/dtb
-          fi
-
           cd anykernel
           zip -r9 ../NetHunter-KSU-Monster-redwood.zip . -x ".git*" "README.md"
 
@@ -111,4 +101,3 @@ jobs:
         with:
           name: NetHunter-KSU-Monster-redwood
           path: NetHunter-KSU-Monster-redwood.zip
-          
