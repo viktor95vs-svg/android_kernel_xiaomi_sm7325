@@ -30,11 +30,11 @@ jobs:
       - name: Integrate KernelSU-Next
         run: |
           cd kernel_src
-          curl -LSs "https://githubusercontent.com" | bash -
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s next
 
       - name: Checkout AnyKernel3
         run: |
-          git clone --depth=1 https://github.com anykernel
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
 
       - name: Configure AnyKernel3 for redwood
         run: |
