@@ -51,8 +51,7 @@ jobs:
           export KBUILD_BUILD_USER="MonsterBuilder"
           export KBUILD_BUILD_HOST="GitHubCloud"
 
-          if [ -f "arch/arm64/configs/vendor/redwood_defconfig" ]; then
-            DEFCONFIG="vendor/redwood_defconfig"
+          DEFCONFIG="vendor/xiaomi_stock_defconfig"
           elif [ -f "arch/arm64/configs/redwood_defconfig" ]; then
             DEFCONFIG="redwood_defconfig"
           elif [ -f "arch/arm64/configs/vendor/sm7325_defconfig" ]; then
