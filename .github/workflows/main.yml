@@ -44,6 +44,25 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
+      - name: Fix usb.h - für neuen Clang
+        run: |
+          cd kernel_src
+          python3 -c "
+          import pathlib
+          p = pathlib.Path('include/linux/usb.h')
+          t = p.read_text()
+          old = 'struct usb_iso_packet_descriptor iso_frame_desc[];\n\tANDROID_KABI_RESERVE(1);'
+          new = 'ANDROID_KABI_RESERVE(1);\n\tstruct usb_iso_packet_descriptor iso_frame_desc[];'
+          if old in t:
+              t = t.replace(old, new)
+              print('usb.h gefixt!')
+          else:
+              print('Muster nicht gefunden')
+              for i, line in enumerate(t.splitlines()[1610:1625], start=1611):
+                  print(i, line)
+          p.write_text(t)
+          "
+
       - name: Build - A13 / 5.4
         run: |
           cd kernel_src
