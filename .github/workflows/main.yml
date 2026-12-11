@@ -25,7 +25,6 @@ jobs:
 
       - name: Add RTL8812AU - für AWUS036ACH
         run: |
-          cd kernel_src
           git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git drivers/net/wireless/realtek/rtl8812au
           echo "RTL8812AU Treiber drin"
 
@@ -44,7 +43,7 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix usb.h + softirq + vmscan + mq-deadline - für neuen Clang + KSU-Next
+      - name: Fix usb.h + softirq + vmscan + mq-deadline + zram - für neuen Clang + KSU-Next
         run: |
           cd kernel_src
           python3 << 'PY'
@@ -89,8 +88,7 @@ jobs:
           p3.write_text(t3)
           print('vmscan.c fertig')
 
-          # 4. mq-deadline.c - KSU-Next will 3 Argumente, Xiaomi gibt nur 2
-          # Wir schauen in blk-mq-sched.h nach, was das 3. Argument ist
+          # 4. mq-deadline.c - KSU-Next will 3 Argumente
           hdr = pathlib.Path('block/blk-mq-sched.h')
           htxt = hdr.read_text()
           m = re.search(r'blk_mq_sched_try_insert_merge\s*\(([^)]+)\)', htxt, re.S)
@@ -107,16 +105,30 @@ jobs:
                   else:
                       third_arg = '0'
                   print(f'3. Argument ist: {p3type} -> wir uebergeben {third_arg}')
-          # Alle Aufrufer mit nur 2 Argumenten patchen
           for f in pathlib.Path('block').glob('*.c'):
               txt = f.read_text()
               old = txt
-              # blk_mq_sched_try_insert_merge(q, rq) -> blk_mq_sched_try_insert_merge(q, rq, <third>)
               txt = re.sub(r'blk_mq_sched_try_insert_merge\s*\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)', f'blk_mq_sched_try_insert_merge(\\1, \\2, {third_arg})', txt)
               if txt != old:
                   f.write_text(txt)
                   print(f'{f}: mq-deadline Fix angewendet, 3. Argument = {third_arg}')
           print('mq-deadline fertig')
+
+          # 5. zram - KSU hat zram_drv.c auf 6.x API umgeschrieben, wir haben 5.4
+          # Wir machen die Datei unschädlich, falls ZRAM doch noch an ist.
+          # Der eigentliche Fix ist: CONFIG_ZRAM aus in der Config unten.
+          # Trotzdem: BLK_OPEN_* -> FMODE_* als Notfall, damit sie wenigstens baut.
+          zp = pathlib.Path('drivers/block/zram/zram_drv.c')
+          if zp.exists():
+              zt = zp.read_text()
+              orig = zt
+              zt = zt.replace('BLK_OPEN_READ | BLK_OPEN_WRITE', 'FMODE_READ | FMODE_WRITE')
+              zt = zt.replace('BLK_OPEN_READ', 'FMODE_READ')
+              zt = zt.replace('BLK_OPEN_WRITE', 'FMODE_WRITE')
+              if zt != orig:
+                  zp.write_text(zt)
+                  print('zram_drv.c: BLK_OPEN_* -> FMODE_* gefixt')
+          print('zram fertig')
           PY
 
       - name: Build - A13 / 5.4
@@ -150,6 +162,9 @@ jobs:
             -e CONFIG_MAC80211 \
             -e CONFIG_PACKET \
             -e CONFIG_TUN \
+            -d CONFIG_ZRAM \
+            -d CONFIG_ZRAM_DEF_COMP_LZ4 \
+            -d CONFIG_ZRAM_WRITEBACK \
             -d CONFIG_SCHEDSTATS \
             -d CONFIG_SCHED_DEBUG
 
