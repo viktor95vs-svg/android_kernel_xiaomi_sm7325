@@ -29,7 +29,7 @@ jobs:
           git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git drivers/net/wireless/realtek/rtl8812au
           echo "RTL8812AU Treiber drin"
 
-            - name: Add KSU-Next - SU ohne Magisk
+      - name: Add KSU-Next - SU ohne Magisk
         run: |
           cd kernel_src
           curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s next
@@ -41,6 +41,12 @@ jobs:
           wget -q https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r416183b.tar.gz -O clang.tar.gz
           tar -xf clang.tar.gz
           ./bin/clang --version
+
+      - name: Clone AnyKernel3
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
+          sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
+
       - name: Build - A13 / 5.4
         run: |
           cd kernel_src
@@ -77,6 +83,7 @@ jobs:
           make -j$(nproc) O=out ARCH=arm64 \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu-
+
       - name: Package ZIP
         run: |
           if [ -f "kernel_src/out/arch/arm64/boot/Image.gz" ]; then
