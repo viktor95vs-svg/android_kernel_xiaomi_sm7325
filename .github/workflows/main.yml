@@ -44,22 +44,31 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix usb.h - für neuen Clang
+      - name: Fix usb.h + softirq - für neuen Clang + KSU-Next
         run: |
           cd kernel_src
-          python3 -c "
+          python3 << 'PY'
           import pathlib
+          # 1. usb.h - Zeilen tauschen, egal ob Tab oder Leerzeichen
           p = pathlib.Path('include/linux/usb.h')
-          t = p.read_text()
-          old = 'struct usb_iso_packet_descriptor iso_frame_desc[];\n\tANDROID_KABI_RESERVE(1);'
-          new = 'ANDROID_KABI_RESERVE(1);\n\tstruct usb_iso_packet_descriptor iso_frame_desc[];'
-          if old in t:
-              t = t.replace(old, new)
-              print('usb.h gefixt!')
-          else:
-              print('Muster nicht gefunden')
-          p.write_text(t)
-          "
+          lines = p.read_text().splitlines()
+          for i in range(len(lines)-1):
+              if 'iso_frame_desc[]' in lines[i] and 'ANDROID_KABI_RESERVE' in lines[i+1]:
+                  print(f'usb.h: tausche Zeile {i+1} und {i+2}')
+                  lines[i], lines[i+1] = lines[i+1], lines[i]
+                  break
+          p.write_text('\n'.join(lines) + '\n')
+          print('usb.h fertig')
+
+          # 2. softirq.c - tsk->state -> tsk->__state (KSU-Next hat umbenannt)
+          p2 = pathlib.Path('kernel/softirq.c')
+          t2 = p2.read_text()
+          if 'tsk->state' in t2:
+              t2 = t2.replace('tsk->state', 'tsk->__state')
+              print('softirq.c gefixt: state -> __state')
+          p2.write_text(t2)
+          print('softirq.c fertig')
+          PY
 
       - name: Build - A13 / 5.4
         run: |
