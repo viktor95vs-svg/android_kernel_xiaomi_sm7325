@@ -133,29 +133,32 @@ jobs:
                   sp.write_text(st)
                   print('shima.c gefixt')
 
-          # 7. cam_flash_core.c - RICHTIGER Prototyp, nicht ()
+          # 7. cam_flash_core.c - RICHTIG: Struct ZUERST, dann Prototyp mit 2 Argumenten
           cp = pathlib.Path('techpack/camera/drivers/cam_sensor_module/cam_flash/cam_flash_core.c')
           if cp.exists():
               ct = cp.read_text()
               orig = ct
-              # Falschen Prototyp vom letzten Mal korrigieren
-              ct = ct.replace('int qti_flash_led_set_param();', 'int qti_flash_led_set_param(struct flash_led_param *param);')
+              # Alten falschen 1-Arg Prototyp korrigieren, falls er schon drin ist
+              ct = ct.replace('int qti_flash_led_set_param(struct flash_led_param *param);', 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param *param);')
+              ct = ct.replace('int qti_flash_led_set_param();', 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param *param);')
               fields = sorted(set(re.findall(r'param\.([a-zA-Z0-9_]+)', ct)))
               print(f'cam_flash: param Felder: {fields}')
               inject = '\n#ifndef CAM_FLASH_FIX_APPLIED\n#define CAM_FLASH_FIX_APPLIED\n'
               inject += '#ifndef QUERY_MAX_AVAIL_CURRENT\n#define QUERY_MAX_AVAIL_CURRENT 0\n#endif\n'
-              inject += 'int qti_flash_led_set_param(struct flash_led_param *param);\n'
+              # ZUERST Struct, DAMIT der Prototyp ihn sieht
               inject += 'struct flash_led_param {\n'
               for fld in fields:
                   inject += f'\tint {fld};\n'
               inject += '\tint dummy_pad[16];\n};\n'
+              # DANN Prototyp mit 2 Argumenten: (fctrl, param)
+              inject += 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param *param);\n'
               inject += '#endif\n'
               if 'CAM_FLASH_FIX_APPLIED' not in ct:
                   parts = ct.split('\n')
                   last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
                   parts.insert(last_inc+1, inject)
                   ct = '\n'.join(parts)
-                  print('cam_flash: FORCIERT definiert')
+                  print('cam_flash: FORCIERT definiert (Struct zuerst, 2-Arg Prototyp)')
               if ct != orig:
                   cp.write_text(ct)
                   print('cam_flash gefixt')
@@ -172,8 +175,7 @@ jobs:
                   wp.write_text(wt)
                   print('watchdog.h: NR_IPI als 8 definiert')
 
-          # 9. msm_performance - core_ctl.h gibt es in 5.4 nicht -> Stub anlegen als Notfall
-          # Haupt-Fix ist -d CONFIG_MSM_PERFORMANCE unten, aber falls es doch gebaut wird:
+          # 9. msm_performance - core_ctl.h Stub
           core_ctl = pathlib.Path('include/linux/sched/core_ctl.h')
           if not core_ctl.exists():
               core_ctl.parent.mkdir(parents=True, exist_ok=True)
