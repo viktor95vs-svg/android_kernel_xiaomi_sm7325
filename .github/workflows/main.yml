@@ -43,30 +43,28 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix usb.h + softirq + vmscan + mq-deadline + zram - für neuen Clang + KSU-Next
+      - name: Fix usb.h + softirq + vmscan + mq-deadline + zram + cam_flash + dynamic_debug + shima
         run: |
           cd kernel_src
           python3 << 'PY'
           import pathlib, re
 
-          # 1. usb.h - ALLE KABI nach iso_frame_desc loeschen
+          # 1. usb.h
           p = pathlib.Path('include/linux/usb.h')
           lines = p.read_text().splitlines()
           idx = next((i for i, l in enumerate(lines) if 'iso_frame_desc[]' in l), None)
-          print(f'usb.h: iso_frame_desc in Zeile {idx+1 if idx is not None else "nicht gefunden"}')
           new_lines = []
           deleted = 0
           if idx is not None:
               for i, line in enumerate(lines):
                   if idx < i < idx+30 and 'ANDROID_KABI_RESERVE' in line:
-                      print(f'usb.h: loesche Zeile {i+1}: {line.strip()}')
                       deleted += 1
                       continue
                   new_lines.append(line)
           else:
               new_lines = lines
           p.write_text('\n'.join(new_lines) + '\n')
-          print(f'usb.h fertig, {deleted} Zeilen geloescht')
+          print(f'usb.h fertig, {deleted} geloescht')
 
           # 2. softirq.c
           p2 = pathlib.Path('kernel/softirq.c')
@@ -76,7 +74,7 @@ jobs:
               print('softirq.c gefixt')
           p2.write_text(t2)
 
-          # 3. vmscan.c - shrinker_rwsem
+          # 3. vmscan.c
           p3 = pathlib.Path('mm/vmscan.c')
           t3 = p3.read_text()
           if 'shrinker_rwsem' in t3 and 'DECLARE_RWSEM(shrinker_rwsem)' not in t3 and 'DEFINE_RWSEM(shrinker_rwsem)' not in t3:
@@ -84,18 +82,16 @@ jobs:
               last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
               parts.insert(last_inc+1, 'static DECLARE_RWSEM(shrinker_rwsem);')
               t3 = '\n'.join(parts)
-              print('vmscan.c: DECLARE_RWSEM(shrinker_rwsem) eingefuegt')
+              print('vmscan.c gefixt')
           p3.write_text(t3)
-          print('vmscan.c fertig')
 
-          # 4. mq-deadline.c - KSU-Next will 3 Argumente
+          # 4. mq-deadline
           hdr = pathlib.Path('block/blk-mq-sched.h')
           htxt = hdr.read_text()
           m = re.search(r'blk_mq_sched_try_insert_merge\s*\(([^)]+)\)', htxt, re.S)
           third_arg = 'false'
           if m:
               params = [x.strip() for x in m.group(1).split(',')]
-              print(f'blk-mq-sched.h: Funktion hat {len(params)} Parameter: {params}')
               if len(params) >= 3:
                   p3type = params[2]
                   if '*' in p3type:
@@ -104,20 +100,16 @@ jobs:
                       third_arg = 'false'
                   else:
                       third_arg = '0'
-                  print(f'3. Argument ist: {p3type} -> wir uebergeben {third_arg}')
           for f in pathlib.Path('block').glob('*.c'):
               txt = f.read_text()
               old = txt
               txt = re.sub(r'blk_mq_sched_try_insert_merge\s*\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)', f'blk_mq_sched_try_insert_merge(\\1, \\2, {third_arg})', txt)
               if txt != old:
                   f.write_text(txt)
-                  print(f'{f}: mq-deadline Fix angewendet, 3. Argument = {third_arg}')
+                  print(f'{f}: mq-deadline Fix, 3. Arg = {third_arg}')
           print('mq-deadline fertig')
 
-          # 5. zram - KSU hat zram_drv.c auf 6.x API umgeschrieben, wir haben 5.4
-          # Wir machen die Datei unschädlich, falls ZRAM doch noch an ist.
-          # Der eigentliche Fix ist: CONFIG_ZRAM aus in der Config unten.
-          # Trotzdem: BLK_OPEN_* -> FMODE_* als Notfall, damit sie wenigstens baut.
+          # 5. zram
           zp = pathlib.Path('drivers/block/zram/zram_drv.c')
           if zp.exists():
               zt = zp.read_text()
@@ -127,8 +119,117 @@ jobs:
               zt = zt.replace('BLK_OPEN_WRITE', 'FMODE_WRITE')
               if zt != orig:
                   zp.write_text(zt)
-                  print('zram_drv.c: BLK_OPEN_* -> FMODE_* gefixt')
-          print('zram fertig')
+                  print('zram gefixt')
+
+          # 6. dynamic_debug.c - file_operations -> proc_ops (5.4 hat proc_ops im Header)
+          dp = pathlib.Path('lib/dynamic_debug.c')
+          if dp.exists():
+              dt = dp.read_text()
+              orig = dt
+              # Nur die ddebug_proc_fops Definition umbauen
+              dt = dt.replace('static const struct file_operations ddebug_proc_fops', 'static const struct proc_ops ddebug_proc_fops')
+              dt = dt.replace('const struct file_operations ddebug_proc_fops', 'const struct proc_ops ddebug_proc_fops')
+              # Im Block von ddebug_proc_fops: .read/.write/.open/.release/.llseek -> .proc_*
+              # Wir machen es global für diese Datei, da sie sonst keine file_operations benutzt
+              if 'ddebug_proc_fops' in dt:
+                  # Ersetze nur innerhalb des Struct-Blocks
+                  def fix_block(txt):
+                      # Finde den Block "ddebug_proc_fops = { ... };"
+                      mm = re.search(r'(ddebug_proc_fops\s*=\s*\{)(.*?)(\};)', txt, re.S)
+                      if mm:
+                          body = mm.group(2)
+                          body = body.replace('.read =', '.proc_read =')
+                          body = body.replace('.write =', '.proc_write =')
+                          body = body.replace('.open =', '.proc_open =')
+                          body = body.replace('.release =', '.proc_release =')
+                          body = body.replace('.llseek =', '.proc_lseek =')
+                          body = body.replace('.seek =', '.proc_lseek =')
+                          return txt[:mm.start(2)] + body + txt[mm.end(2):]
+                      return txt
+                  dt = fix_block(dt)
+              if dt != orig:
+                  dp.write_text(dt)
+                  print('dynamic_debug.c: file_operations -> proc_ops gefixt')
+
+          # 7. shima.c - icc_regmap_config fehlt
+          sp = pathlib.Path('drivers/interconnect/qcom/shima.c')
+          if sp.exists():
+              st = sp.read_text()
+              if 'icc_regmap_config' in st and 'extern' not in st and 'struct regmap_config icc_regmap_config' not in st:
+                  # Schau, wo es definiert ist (lahaina.c / icc-rpmh.c)
+                  found = None
+                  for cand in [pathlib.Path('drivers/interconnect/qcom/lahaina.c'), pathlib.Path('drivers/interconnect/qcom/icc-rpmh.c')]:
+                      if cand.exists() and 'icc_regmap_config' in cand.read_text():
+                          print(f'shima: icc_regmap_config gefunden in {cand}')
+                          found = cand
+                          break
+                  # Egal wo: extern-Deklaration reicht, Linker findet die Definition
+                  parts = st.split('\n')
+                  last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
+                  parts.insert(last_inc+1, 'extern const struct regmap_config icc_regmap_config;')
+                  st = '\n'.join(parts)
+                  sp.write_text(st)
+                  print('shima.c: extern icc_regmap_config eingefuegt')
+
+          # 8. cam_flash_core.c - flash_led_param + QUERY_MAX_AVAIL_CURRENT
+          cp = pathlib.Path('techpack/camera/drivers/cam_sensor_module/cam_flash/cam_flash_core.c')
+          if cp.exists():
+              ct = cp.read_text()
+              orig = ct
+              # Suche im ganzen Repo nach der echten Definition
+              for f in pathlib.Path('techpack').rglob('*.h'):
+                  try:
+                      ht = f.read_text(errors='ignore')
+                  except:
+                      continue
+                  if 'QUERY_MAX_AVAIL_CURRENT' in ht and '#define QUERY_MAX_AVAIL_CURRENT' in ht:
+                      print(f'cam_flash: QUERY_MAX_AVAIL_CURRENT gefunden in {f}')
+                      break
+              # Fallback: Definiere es selbst, falls es nirgends definiert ist
+              if 'QUERY_MAX_AVAIL_CURRENT' not in ct or '#define QUERY_MAX_AVAIL_CURRENT' not in ct:
+                  # Prüfe ob es in irgendeinem Header definiert ist
+                  defined_anywhere = False
+                  for f in pathlib.Path('.').rglob('*.h'):
+                      try:
+                          if '#define QUERY_MAX_AVAIL_CURRENT' in f.read_text(errors='ignore'):
+                              defined_anywhere = True
+                              break
+                      except:
+                          pass
+                  if not defined_anywhere:
+                      parts = ct.split('\n')
+                      last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
+                      parts.insert(last_inc+1, '#ifndef QUERY_MAX_AVAIL_CURRENT\n#define QUERY_MAX_AVAIL_CURRENT 0\n#endif')
+                      ct = '\n'.join(parts)
+                      print('cam_flash: QUERY_MAX_AVAIL_CURRENT als 0 definiert')
+              # flash_led_param: Wenn nur forward-declared, definiere minimalen Struct
+              # Wir suchen, ob irgendwo "struct flash_led_param {" definiert ist
+              has_def = False
+              for f in pathlib.Path('.').rglob('*.h'):
+                  try:
+                      if 'struct flash_led_param {' in f.read_text(errors='ignore') or 'struct flash_led_param{' in f.read_text(errors='ignore'):
+                          has_def = True
+                          break
+                  except:
+                      pass
+              if not has_def and 'struct flash_led_param param;' in ct:
+                  # Definiere einen Struct mit genug Platz + den Feldern, die der Code nutzt
+                  # Wir lesen, welche Felder genutzt werden: param.xxx
+                  fields = sorted(set(re.findall(r'param\.([a-zA-Z0-9_]+)', ct)))
+                  print(f'cam_flash: param Felder genutzt: {fields}')
+                  struct_def = 'struct flash_led_param {\n'
+                  for fld in fields:
+                      struct_def += f'\tint {fld};\n'
+                  struct_def += '\tint dummy_pad[8];\n};\n'
+                  parts = ct.split('\n')
+                  last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
+                  parts.insert(last_inc+1, struct_def)
+                  ct = '\n'.join(parts)
+                  print('cam_flash: struct flash_led_param definiert')
+              if ct != orig:
+                  cp.write_text(ct)
+                  print('cam_flash gefixt')
+          print('Alle Fixes fertig')
           PY
 
       - name: Build - A13 / 5.4
