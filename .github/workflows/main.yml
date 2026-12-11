@@ -44,23 +44,21 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix usb.h + softirq + vmscan - für neuen Clang + KSU-Next
+      - name: Fix usb.h + softirq + vmscan + mq-deadline - für neuen Clang + KSU-Next
         run: |
           cd kernel_src
           python3 << 'PY'
-          import pathlib
+          import pathlib, re
 
-          # 1. usb.h - ALLE KABI nach iso_frame_desc loeschen (1,2,3,...)
+          # 1. usb.h - ALLE KABI nach iso_frame_desc loeschen
           p = pathlib.Path('include/linux/usb.h')
           lines = p.read_text().splitlines()
-          # Finde iso_frame_desc
           idx = next((i for i, l in enumerate(lines) if 'iso_frame_desc[]' in l), None)
           print(f'usb.h: iso_frame_desc in Zeile {idx+1 if idx is not None else "nicht gefunden"}')
           new_lines = []
           deleted = 0
           if idx is not None:
               for i, line in enumerate(lines):
-                  # 30 Zeilen nach iso_frame_desc: alle KABI loeschen
                   if idx < i < idx+30 and 'ANDROID_KABI_RESERVE' in line:
                       print(f'usb.h: loesche Zeile {i+1}: {line.strip()}')
                       deleted += 1
@@ -71,7 +69,7 @@ jobs:
           p.write_text('\n'.join(new_lines) + '\n')
           print(f'usb.h fertig, {deleted} Zeilen geloescht')
 
-          # 2. softirq.c - tsk->state -> tsk->__state
+          # 2. softirq.c
           p2 = pathlib.Path('kernel/softirq.c')
           t2 = p2.read_text()
           if 'tsk->state' in t2:
@@ -79,22 +77,46 @@ jobs:
               print('softirq.c gefixt')
           p2.write_text(t2)
 
-          # 3. vmscan.c - shrinker_rwsem fehlt -> Deklaration einfügen
+          # 3. vmscan.c - shrinker_rwsem
           p3 = pathlib.Path('mm/vmscan.c')
           t3 = p3.read_text()
           if 'shrinker_rwsem' in t3 and 'DECLARE_RWSEM(shrinker_rwsem)' not in t3 and 'DEFINE_RWSEM(shrinker_rwsem)' not in t3:
-              # Nach den includes einfügen
-              if '#include' in t3:
-                  parts = t3.split('\n')
-                  last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
-                  parts.insert(last_inc+1, 'static DECLARE_RWSEM(shrinker_rwsem);')
-                  t3 = '\n'.join(parts)
-                  print('vmscan.c: DECLARE_RWSEM(shrinker_rwsem) eingefuegt')
-              else:
-                  t3 = 'static DECLARE_RWSEM(shrinker_rwsem);\n' + t3
-                  print('vmscan.c: oben eingefuegt')
+              parts = t3.split('\n')
+              last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
+              parts.insert(last_inc+1, 'static DECLARE_RWSEM(shrinker_rwsem);')
+              t3 = '\n'.join(parts)
+              print('vmscan.c: DECLARE_RWSEM(shrinker_rwsem) eingefuegt')
           p3.write_text(t3)
           print('vmscan.c fertig')
+
+          # 4. mq-deadline.c - KSU-Next will 3 Argumente, Xiaomi gibt nur 2
+          # Wir schauen in blk-mq-sched.h nach, was das 3. Argument ist
+          hdr = pathlib.Path('block/blk-mq-sched.h')
+          htxt = hdr.read_text()
+          m = re.search(r'blk_mq_sched_try_insert_merge\s*\(([^)]+)\)', htxt, re.S)
+          third_arg = 'false'
+          if m:
+              params = [x.strip() for x in m.group(1).split(',')]
+              print(f'blk-mq-sched.h: Funktion hat {len(params)} Parameter: {params}')
+              if len(params) >= 3:
+                  p3type = params[2]
+                  if '*' in p3type:
+                      third_arg = 'NULL'
+                  elif 'bool' in p3type:
+                      third_arg = 'false'
+                  else:
+                      third_arg = '0'
+                  print(f'3. Argument ist: {p3type} -> wir uebergeben {third_arg}')
+          # Alle Aufrufer mit nur 2 Argumenten patchen
+          for f in pathlib.Path('block').glob('*.c'):
+              txt = f.read_text()
+              old = txt
+              # blk_mq_sched_try_insert_merge(q, rq) -> blk_mq_sched_try_insert_merge(q, rq, <third>)
+              txt = re.sub(r'blk_mq_sched_try_insert_merge\s*\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)', f'blk_mq_sched_try_insert_merge(\\1, \\2, {third_arg})', txt)
+              if txt != old:
+                  f.write_text(txt)
+                  print(f'{f}: mq-deadline Fix angewendet, 3. Argument = {third_arg}')
+          print('mq-deadline fertig')
           PY
 
       - name: Build - A13 / 5.4
