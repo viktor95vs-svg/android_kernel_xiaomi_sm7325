@@ -15,7 +15,7 @@ jobs:
             curl flex git libssl-dev libelf-dev libncurses-dev \
             unzip zip zstd python3 wget
 
-      - name: Clone Scarlet 5.4 - A13 Base wie Viper A13
+            - name: Clone Scarlet 5.4 - A13 Base wie Viper A13
         run: |
           git clone --depth=1 https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel_src
           cd kernel_src
