@@ -44,25 +44,30 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix usb.h + softirq - für neuen Clang + KSU-Next
+      - name: Fix usb.h + softirq + vmscan - für neuen Clang + KSU-Next
         run: |
           cd kernel_src
           python3 << 'PY'
           import pathlib
-          # 1. usb.h - KABI Zeile nach iso_frame_desc LOESCHEN (nicht tauschen!)
+
+          # 1. usb.h - ALLE KABI nach iso_frame_desc loeschen (1,2,3,...)
           p = pathlib.Path('include/linux/usb.h')
           lines = p.read_text().splitlines()
+          # Finde iso_frame_desc
+          idx = next((i for i, l in enumerate(lines) if 'iso_frame_desc[]' in l), None)
+          print(f'usb.h: iso_frame_desc in Zeile {idx+1 if idx is not None else "nicht gefunden"}')
           new_lines = []
           deleted = 0
-          for i, line in enumerate(lines):
-              # Wenn in den 3 Zeilen davor iso_frame_desc war und diese Zeile KABI ist -> weg damit
-              if 'ANDROID_KABI_RESERVE' in line:
-                  window = '\n'.join(lines[max(0,i-3):i+1])
-                  if 'iso_frame_desc' in window:
+          if idx is not None:
+              for i, line in enumerate(lines):
+                  # 30 Zeilen nach iso_frame_desc: alle KABI loeschen
+                  if idx < i < idx+30 and 'ANDROID_KABI_RESERVE' in line:
                       print(f'usb.h: loesche Zeile {i+1}: {line.strip()}')
                       deleted += 1
                       continue
-              new_lines.append(line)
+                  new_lines.append(line)
+          else:
+              new_lines = lines
           p.write_text('\n'.join(new_lines) + '\n')
           print(f'usb.h fertig, {deleted} Zeilen geloescht')
 
@@ -73,7 +78,23 @@ jobs:
               t2 = t2.replace('tsk->state', 'tsk->__state')
               print('softirq.c gefixt')
           p2.write_text(t2)
-          print('softirq.c fertig')
+
+          # 3. vmscan.c - shrinker_rwsem fehlt -> Deklaration einfügen
+          p3 = pathlib.Path('mm/vmscan.c')
+          t3 = p3.read_text()
+          if 'shrinker_rwsem' in t3 and 'DECLARE_RWSEM(shrinker_rwsem)' not in t3 and 'DEFINE_RWSEM(shrinker_rwsem)' not in t3:
+              # Nach den includes einfügen
+              if '#include' in t3:
+                  parts = t3.split('\n')
+                  last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
+                  parts.insert(last_inc+1, 'static DECLARE_RWSEM(shrinker_rwsem);')
+                  t3 = '\n'.join(parts)
+                  print('vmscan.c: DECLARE_RWSEM(shrinker_rwsem) eingefuegt')
+              else:
+                  t3 = 'static DECLARE_RWSEM(shrinker_rwsem);\n' + t3
+                  print('vmscan.c: oben eingefuegt')
+          p3.write_text(t3)
+          print('vmscan.c fertig')
           PY
 
       - name: Build - A13 / 5.4
@@ -112,7 +133,8 @@ jobs:
 
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" olddefconfig
 
-          make -j$(nproc) O=out ARCH=arm64 \
+          # Nur Image + Module bauen, KEIN dtbs -> umgeht shima-gpu.dtsi Fehler
+          make -j$(nproc) O=out ARCH=arm64 Image modules \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
 
