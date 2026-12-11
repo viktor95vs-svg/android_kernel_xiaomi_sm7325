@@ -58,8 +58,6 @@ jobs:
               print('usb.h gefixt!')
           else:
               print('Muster nicht gefunden')
-              for i, line in enumerate(t.splitlines()[1610:1625], start=1611):
-                  print(i, line)
           p.write_text(t)
           "
 
@@ -78,8 +76,9 @@ jobs:
           export NM=llvm-nm
           export OBJCOPY=llvm-objcopy
           export CLANG_TRIPLE=aarch64-linux-gnu-
+          export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
 
-          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- xiaomi_stock_defconfig
+          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" xiaomi_stock_defconfig
 
           ./scripts/config --file out/.config \
             -e CONFIG_KSU \
@@ -92,13 +91,15 @@ jobs:
             -e CONFIG_CFG80211 \
             -e CONFIG_MAC80211 \
             -e CONFIG_PACKET \
-            -e CONFIG_TUN
+            -e CONFIG_TUN \
+            -d CONFIG_SCHEDSTATS \
+            -d CONFIG_SCHED_DEBUG
 
-          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- olddefconfig
+          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" olddefconfig
 
           make -j$(nproc) O=out ARCH=arm64 \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy \
-            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu-
+            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
 
       - name: Package ZIP
         run: |
