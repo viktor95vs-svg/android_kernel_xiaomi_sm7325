@@ -43,7 +43,7 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix usb.h + softirq + vmscan + mq-deadline + zram + cam_flash + shima + watchdog + msm_performance + dynamic_debug
+      - name: Fix usb.h + softirq + vmscan + mq-deadline + zram + cam_flash + shima + watchdog + msm_performance + dynamic_debug + LINK-Stubs
         run: |
           cd kernel_src
           python3 << 'PY'
@@ -121,7 +121,7 @@ jobs:
                   zp.write_text(zt)
                   print('zram gefixt')
 
-          # 6. shima.c
+          # 6. shima.c - extern bleibt, Definition kommt aus Stub-Datei
           sp = pathlib.Path('drivers/interconnect/qcom/shima.c')
           if sp.exists():
               st = sp.read_text()
@@ -192,13 +192,12 @@ jobs:
               core_ctl.write_text('/* Stub fuer 5.4 - core_ctl gibt es erst ab 5.10 */\n#ifndef _LINUX_SCHED_CORE_CTL_H\n#define _LINUX_SCHED_CORE_CTL_H\nstruct core_ctl_notif_data { unsigned int cpu; };\nstatic inline void core_ctl_check(unsigned int cpu) {}\n#endif\n')
               print('core_ctl.h Stub angelegt')
 
-          # 10. dynamic_debug.c - BEIDE Structs: file_operations fuer debugfs, proc_ops fuer proc_create
+          # 10. dynamic_debug.c - BEIDE Structs
           dp = pathlib.Path('lib/dynamic_debug.c')
           if dp.exists():
               dt = dp.read_text()
               orig = dt
               if 'ddebug_proc_ops' not in dt and 'ddebug_proc_fops' in dt:
-                  # Lese die Funktionen aus ddebug_proc_fops raus: .open = X, .read = Y, ...
                   mm = re.search(r'ddebug_proc_fops\s*=\s*\{(.*?)\};', dt, re.S)
                   if mm:
                       body = mm.group(1)
@@ -206,21 +205,31 @@ jobs:
                       for key, val in re.findall(r'\.(\w+)\s*=\s*([a-zA-Z0-9_]+)', body):
                           funcs[key] = val
                       print(f'dynamic_debug: fops Funktionen: {funcs}')
-                      # Baue proc_ops daneben
                       proc_block = '\nstatic const struct proc_ops ddebug_proc_ops = {\n'
                       mapping = {'open': 'proc_open', 'read': 'proc_read', 'write': 'proc_write', 'llseek': 'proc_lseek', 'release': 'proc_release', 'poll': 'proc_poll'}
                       for old_key, new_key in mapping.items():
                           if old_key in funcs:
                               proc_block += f'\t.{new_key} = {funcs[old_key]},\n'
                       proc_block += '};\n'
-                      # Nach dem fops-Block einfügen
                       dt = dt[:mm.end()] + proc_block + dt[mm.end():]
-                      # proc_create ruft jetzt die proc_ops auf, nicht mehr die fops
                       dt = dt.replace('proc_create("control", 0644, procfs_dir, &ddebug_proc_fops)', 'proc_create("control", 0644, procfs_dir, &ddebug_proc_ops)')
                       print('dynamic_debug: ddebug_proc_ops daneben gebaut')
               if dt != orig:
                   dp.write_text(dt)
                   print('dynamic_debug gefixt')
+
+          # 11. LINK-Stubs - get_panel + icc_regmap_config + qti_flash_led_set_param
+          # In eigener Datei, damit es keine Typ-Konflikte mit den Headern gibt
+          stub = pathlib.Path('kernel/ksu_stubs.c')
+          stub.write_text('/* Stubs fuer Symbole, die in Scarlet 5.4 deklariert, aber nirgends definiert sind */\n#include <linux/regmap.h>\n#include <linux/module.h>\n\n/* lpm-levels.c will get_panel() - Panel-Check, fuer Boot nicht wichtig, 0 = kein Panel */\nint get_panel(void) { return 0; }\nEXPORT_SYMBOL(get_panel);\n\n/* shima.c will icc_regmap_config - Interconnect Regmap */\nconst struct regmap_config icc_regmap_config = {\n\t.reg_bits = 32,\n\t.val_bits = 32,\n\t.max_register = 0x10000,\n\t.fast_io = true,\n};\nEXPORT_SYMBOL(icc_regmap_config);\n\n/* cam_flash_core.c will qti_flash_led_set_param() - Kamera-Blitz, fuer Boot nicht wichtig */\nint qti_flash_led_set_param(void *fctrl, ...) { (void)fctrl; return 0; }\nEXPORT_SYMBOL(qti_flash_led_set_param);\n')
+          print('kernel/ksu_stubs.c angelegt')
+          # In kernel/Makefile eintragen, damit sie mitgebaut wird
+          kmk = pathlib.Path('kernel/Makefile')
+          kt = kmk.read_text()
+          if 'ksu_stubs.o' not in kt:
+              kt = kt.rstrip() + '\nobj-y += ksu_stubs.o\n'
+              kmk.write_text(kt)
+              print('kernel/Makefile: ksu_stubs.o eingetragen')
 
           print('Alle Fixes fertig')
           PY
