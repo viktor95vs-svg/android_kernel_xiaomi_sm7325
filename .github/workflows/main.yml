@@ -49,23 +49,29 @@ jobs:
           cd kernel_src
           python3 << 'PY'
           import pathlib
-          # 1. usb.h - Zeilen tauschen, egal ob Tab oder Leerzeichen
+          # 1. usb.h - KABI Zeile nach iso_frame_desc LOESCHEN (nicht tauschen!)
           p = pathlib.Path('include/linux/usb.h')
           lines = p.read_text().splitlines()
-          for i in range(len(lines)-1):
-              if 'iso_frame_desc[]' in lines[i] and 'ANDROID_KABI_RESERVE' in lines[i+1]:
-                  print(f'usb.h: tausche Zeile {i+1} und {i+2}')
-                  lines[i], lines[i+1] = lines[i+1], lines[i]
-                  break
-          p.write_text('\n'.join(lines) + '\n')
-          print('usb.h fertig')
+          new_lines = []
+          deleted = 0
+          for i, line in enumerate(lines):
+              # Wenn in den 3 Zeilen davor iso_frame_desc war und diese Zeile KABI ist -> weg damit
+              if 'ANDROID_KABI_RESERVE' in line:
+                  window = '\n'.join(lines[max(0,i-3):i+1])
+                  if 'iso_frame_desc' in window:
+                      print(f'usb.h: loesche Zeile {i+1}: {line.strip()}')
+                      deleted += 1
+                      continue
+              new_lines.append(line)
+          p.write_text('\n'.join(new_lines) + '\n')
+          print(f'usb.h fertig, {deleted} Zeilen geloescht')
 
-          # 2. softirq.c - tsk->state -> tsk->__state (KSU-Next hat umbenannt)
+          # 2. softirq.c - tsk->state -> tsk->__state
           p2 = pathlib.Path('kernel/softirq.c')
           t2 = p2.read_text()
           if 'tsk->state' in t2:
               t2 = t2.replace('tsk->state', 'tsk->__state')
-              print('softirq.c gefixt: state -> __state')
+              print('softirq.c gefixt')
           p2.write_text(t2)
           print('softirq.c fertig')
           PY
