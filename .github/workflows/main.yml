@@ -121,7 +121,7 @@ jobs:
                   zp.write_text(zt)
                   print('zram gefixt')
 
-          # 6. shima.c - extern bleibt, Definition kommt aus Stub-Datei
+          # 6. shima.c
           sp = pathlib.Path('drivers/interconnect/qcom/shima.c')
           if sp.exists():
               st = sp.read_text()
@@ -218,12 +218,11 @@ jobs:
                   dp.write_text(dt)
                   print('dynamic_debug gefixt')
 
-          # 11. LINK-Stubs - get_panel + icc_regmap_config + qti_flash_led_set_param
-          # In eigener Datei, damit es keine Typ-Konflikte mit den Headern gibt
+          # 11. LINK-Stubs - get_panel + icc_regmap_config + qti_flash_led_set_param (OHNE EXPORT fuer qti, sonst doppelt)
+          # + icnss_ipc_* Stubs als Notfall, falls ICNSS2 doch noch gebaut wird
           stub = pathlib.Path('kernel/ksu_stubs.c')
-          stub.write_text('/* Stubs fuer Symbole, die in Scarlet 5.4 deklariert, aber nirgends definiert sind */\n#include <linux/regmap.h>\n#include <linux/module.h>\n\n/* lpm-levels.c will get_panel() - Panel-Check, fuer Boot nicht wichtig, 0 = kein Panel */\nint get_panel(void) { return 0; }\nEXPORT_SYMBOL(get_panel);\n\n/* shima.c will icc_regmap_config - Interconnect Regmap */\nconst struct regmap_config icc_regmap_config = {\n\t.reg_bits = 32,\n\t.val_bits = 32,\n\t.max_register = 0x10000,\n\t.fast_io = true,\n};\nEXPORT_SYMBOL(icc_regmap_config);\n\n/* cam_flash_core.c will qti_flash_led_set_param() - Kamera-Blitz, fuer Boot nicht wichtig */\nint qti_flash_led_set_param(void *fctrl, ...) { (void)fctrl; return 0; }\nEXPORT_SYMBOL(qti_flash_led_set_param);\n')
-          print('kernel/ksu_stubs.c angelegt')
-          # In kernel/Makefile eintragen, damit sie mitgebaut wird
+          stub.write_text('/* Stubs fuer Symbole, die in Scarlet 5.4 deklariert, aber nirgends definiert sind */\n#include <linux/regmap.h>\n#include <linux/module.h>\n\n/* lpm-levels.c will get_panel() */\nint get_panel(void) { return 0; }\nEXPORT_SYMBOL(get_panel);\n\n/* shima.c will icc_regmap_config */\nconst struct regmap_config icc_regmap_config = {\n\t.reg_bits = 32,\n\t.val_bits = 32,\n\t.max_register = 0x10000,\n\t.fast_io = true,\n};\nEXPORT_SYMBOL(icc_regmap_config);\n\n/* cam_flash_core.c will qti_flash_led_set_param() - KEIN EXPORT, sonst doppelt mit leds-qti-flash Modul */\nint qti_flash_led_set_param(void *fctrl, ...) { (void)fctrl; return 0; }\n\n/* icnss2.ko will icnss_ipc_log_* - falls ICNSS2 doch gebaut wird, nicht leer lassen */\nvoid *icnss_ipc_log_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_context);\nvoid *icnss_ipc_log_long_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_long_context);\nvoid *icnss_ipc_log_smp2p_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_smp2p_context);\nvoid *icnss_ipc_soc_wake_context = 0;\nEXPORT_SYMBOL(icnss_ipc_soc_wake_context);\n')
+          print('kernel/ksu_stubs.c angelegt (qti OHNE EXPORT, + icnss Stubs)')
           kmk = pathlib.Path('kernel/Makefile')
           kt = kmk.read_text()
           if 'ksu_stubs.o' not in kt:
@@ -271,6 +270,8 @@ jobs:
             -d CONFIG_DYNAMIC_DEBUG \
             -d CONFIG_MSM_PERFORMANCE \
             -d CONFIG_QCOM_CORE_CTL \
+            -d CONFIG_ICNSS2 \
+            -d CONFIG_ICNSS \
             -d CONFIG_SCHEDSTATS \
             -d CONFIG_SCHED_DEBUG
 
