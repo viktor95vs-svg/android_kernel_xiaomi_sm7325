@@ -133,24 +133,24 @@ jobs:
                   sp.write_text(st)
                   print('shima.c gefixt')
 
-          # 7. cam_flash_core.c - RICHTIG: 2. Argument ist WERT, nicht Zeiger!
-          cp = pathlib.Path('techpack/camera/drivers/cam_sensor_module/cam_flash/cam_flash_core.c')
+          # 7. cam_flash - ALLE Dateien, nicht nur core.c
+          cam_dir = pathlib.Path('techpack/camera/drivers/cam_sensor_module/cam_flash')
+          # 7a. core.c - Struct + Prototyp mit WERT
+          cp = cam_dir / 'cam_flash_core.c'
           if cp.exists():
               ct = cp.read_text()
               orig = ct
-              # Alle alten falschen Prototypen korrigieren -> Wert, kein *
               ct = ct.replace('int qti_flash_led_set_param(void *fctrl, struct flash_led_param *param);', 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param param);')
               ct = ct.replace('int qti_flash_led_set_param(struct flash_led_param *param);', 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param param);')
               ct = ct.replace('int qti_flash_led_set_param();', 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param param);')
               fields = sorted(set(re.findall(r'param\.([a-zA-Z0-9_]+)', ct)))
-              print(f'cam_flash: param Felder: {fields}')
+              print(f'cam_flash core: param Felder: {fields}')
               inject = '\n#ifndef CAM_FLASH_FIX_APPLIED\n#define CAM_FLASH_FIX_APPLIED\n'
               inject += '#ifndef QUERY_MAX_AVAIL_CURRENT\n#define QUERY_MAX_AVAIL_CURRENT 0\n#endif\n'
               inject += 'struct flash_led_param {\n'
               for fld in fields:
                   inject += f'\tint {fld};\n'
               inject += '\tint dummy_pad[16];\n};\n'
-              # 2. Argument als WERT, ohne *
               inject += 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param param);\n'
               inject += '#endif\n'
               if 'CAM_FLASH_FIX_APPLIED' not in ct:
@@ -158,10 +158,22 @@ jobs:
                   last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
                   parts.insert(last_inc+1, inject)
                   ct = '\n'.join(parts)
-                  print('cam_flash: FORCIERT definiert (Wert, kein Zeiger)')
+                  print('cam_flash core: FORCIERT definiert')
               if ct != orig:
                   cp.write_text(ct)
-                  print('cam_flash gefixt')
+                  print('cam_flash core gefixt')
+          # 7b. ALLE anderen cam_flash .c Dateien: QUERY_MAX_AVAIL_CURRENT definieren
+          for f in cam_dir.glob('*.c'):
+              if f.name == 'cam_flash_core.c':
+                  continue
+              txt = f.read_text()
+              if 'QUERY_MAX_AVAIL_CURRENT' in txt and 'CAM_FLASH_FIX_APPLIED' not in txt:
+                  parts = txt.split('\n')
+                  last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
+                  parts.insert(last_inc+1, '\n#ifndef QUERY_MAX_AVAIL_CURRENT\n#define QUERY_MAX_AVAIL_CURRENT 0\n#endif\n')
+                  f.write_text('\n'.join(parts))
+                  print(f'cam_flash {f.name}: QUERY_MAX_AVAIL_CURRENT als 0 definiert')
+          print('cam_flash fertig')
 
           # 8. watchdog.h - NR_IPI
           wp = pathlib.Path('include/soc/qcom/watchdog.h')
