@@ -36,11 +36,8 @@ jobs:
 
       - name: Download Old Clang - für 5.4 Kernel
         run: |
-          mkdir -p clang
-          cd clang
-          wget -q https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r416183b.tar.gz -O clang.tar.gz
-          tar -xf clang.tar.gz
-          ./bin/clang --version
+          git clone --depth=1 https://github.com/kdrag0n/proton-clang.git clang
+          ./clang/bin/clang --version
 
       - name: Clone AnyKernel3
         run: |
