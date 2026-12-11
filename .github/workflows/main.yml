@@ -43,7 +43,7 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix usb.h + softirq + vmscan + mq-deadline + zram + cam_flash + shima + watchdog + msm_performance
+      - name: Fix usb.h + softirq + vmscan + mq-deadline + zram + cam_flash + shima + watchdog + msm_performance + dynamic_debug
         run: |
           cd kernel_src
           python3 << 'PY'
@@ -133,9 +133,8 @@ jobs:
                   sp.write_text(st)
                   print('shima.c gefixt')
 
-          # 7. cam_flash - ALLE Dateien, nicht nur core.c
+          # 7. cam_flash - ALLE Dateien
           cam_dir = pathlib.Path('techpack/camera/drivers/cam_sensor_module/cam_flash')
-          # 7a. core.c - Struct + Prototyp mit WERT
           cp = cam_dir / 'cam_flash_core.c'
           if cp.exists():
               ct = cp.read_text()
@@ -162,7 +161,6 @@ jobs:
               if ct != orig:
                   cp.write_text(ct)
                   print('cam_flash core gefixt')
-          # 7b. ALLE anderen cam_flash .c Dateien: QUERY_MAX_AVAIL_CURRENT definieren
           for f in cam_dir.glob('*.c'):
               if f.name == 'cam_flash_core.c':
                   continue
@@ -172,7 +170,7 @@ jobs:
                   last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
                   parts.insert(last_inc+1, '\n#ifndef QUERY_MAX_AVAIL_CURRENT\n#define QUERY_MAX_AVAIL_CURRENT 0\n#endif\n')
                   f.write_text('\n'.join(parts))
-                  print(f'cam_flash {f.name}: QUERY_MAX_AVAIL_CURRENT als 0 definiert')
+                  print(f'cam_flash {f.name}: QUERY als 0 definiert')
           print('cam_flash fertig')
 
           # 8. watchdog.h - NR_IPI
@@ -193,6 +191,36 @@ jobs:
               core_ctl.parent.mkdir(parents=True, exist_ok=True)
               core_ctl.write_text('/* Stub fuer 5.4 - core_ctl gibt es erst ab 5.10 */\n#ifndef _LINUX_SCHED_CORE_CTL_H\n#define _LINUX_SCHED_CORE_CTL_H\nstruct core_ctl_notif_data { unsigned int cpu; };\nstatic inline void core_ctl_check(unsigned int cpu) {}\n#endif\n')
               print('core_ctl.h Stub angelegt')
+
+          # 10. dynamic_debug.c - BEIDE Structs: file_operations fuer debugfs, proc_ops fuer proc_create
+          dp = pathlib.Path('lib/dynamic_debug.c')
+          if dp.exists():
+              dt = dp.read_text()
+              orig = dt
+              if 'ddebug_proc_ops' not in dt and 'ddebug_proc_fops' in dt:
+                  # Lese die Funktionen aus ddebug_proc_fops raus: .open = X, .read = Y, ...
+                  mm = re.search(r'ddebug_proc_fops\s*=\s*\{(.*?)\};', dt, re.S)
+                  if mm:
+                      body = mm.group(1)
+                      funcs = {}
+                      for key, val in re.findall(r'\.(\w+)\s*=\s*([a-zA-Z0-9_]+)', body):
+                          funcs[key] = val
+                      print(f'dynamic_debug: fops Funktionen: {funcs}')
+                      # Baue proc_ops daneben
+                      proc_block = '\nstatic const struct proc_ops ddebug_proc_ops = {\n'
+                      mapping = {'open': 'proc_open', 'read': 'proc_read', 'write': 'proc_write', 'llseek': 'proc_lseek', 'release': 'proc_release', 'poll': 'proc_poll'}
+                      for old_key, new_key in mapping.items():
+                          if old_key in funcs:
+                              proc_block += f'\t.{new_key} = {funcs[old_key]},\n'
+                      proc_block += '};\n'
+                      # Nach dem fops-Block einfügen
+                      dt = dt[:mm.end()] + proc_block + dt[mm.end():]
+                      # proc_create ruft jetzt die proc_ops auf, nicht mehr die fops
+                      dt = dt.replace('proc_create("control", 0644, procfs_dir, &ddebug_proc_fops)', 'proc_create("control", 0644, procfs_dir, &ddebug_proc_ops)')
+                      print('dynamic_debug: ddebug_proc_ops daneben gebaut')
+              if dt != orig:
+                  dp.write_text(dt)
+                  print('dynamic_debug gefixt')
 
           print('Alle Fixes fertig')
           PY
