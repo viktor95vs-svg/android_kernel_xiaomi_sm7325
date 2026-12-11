@@ -15,12 +15,13 @@ jobs:
             curl flex git libssl-dev libelf-dev libncurses-dev \
             unzip zip zstd python3 wget
 
-            - name: Clone Scarlet 5.4 - A13 Base wie Viper A13
+      - name: Clone Scarlet 5.4 - A13 Base wie Viper A13
         run: |
           git clone --depth=1 https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel_src
           cd kernel_src
           git log --oneline -3
-          ls arch/arm64/configs/ | grep -i redwood
+          ls arch/arm64/configs/ | head -n 100
+          ls arch/arm64/configs/vendor/ | head -n 100 || true
 
       - name: Add RTL8812AU - für AWUS036ACH
         run: |
@@ -55,8 +56,7 @@ jobs:
           export LLVM_IAS=1
 
           # Defconfig - MIT Compiler, sonst assembler Fehler!
-          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- redwood_defconfig
-
+          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- xiaomi_stock_defconfig
           ./scripts/config --file out/.config \
             -e CONFIG_KSU \
             -e CONFIG_RTL8812AU \
