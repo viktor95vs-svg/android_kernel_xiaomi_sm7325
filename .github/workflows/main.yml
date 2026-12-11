@@ -20,11 +20,10 @@ jobs:
           git clone --depth=1 https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel_src
           cd kernel_src
           git log --oneline -3
-          ls arch/arm64/configs/ | head -n 100
-          ls arch/arm64/configs/vendor/ | head -n 100 || true
 
       - name: Add RTL8812AU - für AWUS036ACH
         run: |
+          cd kernel_src
           git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git drivers/net/wireless/realtek/rtl8812au
           echo "RTL8812AU Treiber drin"
 
@@ -48,7 +47,6 @@ jobs:
           cd kernel_src
           python3 << 'PY'
           import pathlib, re
-
           # 1. usb.h
           p = pathlib.Path('include/linux/usb.h')
           lines = p.read_text().splitlines()
@@ -65,7 +63,6 @@ jobs:
               new_lines = lines
           p.write_text('\n'.join(new_lines) + '\n')
           print(f'usb.h fertig, {deleted} geloescht')
-
           # 2. softirq.c
           p2 = pathlib.Path('kernel/softirq.c')
           t2 = p2.read_text()
@@ -73,7 +70,6 @@ jobs:
               t2 = t2.replace('tsk->state', 'tsk->__state')
               print('softirq.c gefixt')
           p2.write_text(t2)
-
           # 3. vmscan.c
           p3 = pathlib.Path('mm/vmscan.c')
           t3 = p3.read_text()
@@ -84,7 +80,6 @@ jobs:
               t3 = '\n'.join(parts)
               print('vmscan.c gefixt')
           p3.write_text(t3)
-
           # 4. mq-deadline
           hdr = pathlib.Path('block/blk-mq-sched.h')
           htxt = hdr.read_text()
@@ -106,9 +101,8 @@ jobs:
               txt = re.sub(r'blk_mq_sched_try_insert_merge\s*\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)', f'blk_mq_sched_try_insert_merge(\\1, \\2, {third_arg})', txt)
               if txt != old:
                   f.write_text(txt)
-                  print(f'{f}: mq-deadline Fix, 3. Arg = {third_arg}')
+                  print(f'{f}: mq-deadline Fix')
           print('mq-deadline fertig')
-
           # 5. zram
           zp = pathlib.Path('drivers/block/zram/zram_drv.c')
           if zp.exists():
@@ -120,7 +114,6 @@ jobs:
               if zt != orig:
                   zp.write_text(zt)
                   print('zram gefixt')
-
           # 6. shima.c
           sp = pathlib.Path('drivers/interconnect/qcom/shima.c')
           if sp.exists():
@@ -132,8 +125,7 @@ jobs:
                   st = '\n'.join(parts)
                   sp.write_text(st)
                   print('shima.c gefixt')
-
-          # 7. cam_flash - ALLE Dateien
+          # 7. cam_flash
           cam_dir = pathlib.Path('techpack/camera/drivers/cam_sensor_module/cam_flash')
           cp = cam_dir / 'cam_flash_core.c'
           if cp.exists():
@@ -143,7 +135,6 @@ jobs:
               ct = ct.replace('int qti_flash_led_set_param(struct flash_led_param *param);', 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param param);')
               ct = ct.replace('int qti_flash_led_set_param();', 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param param);')
               fields = sorted(set(re.findall(r'param\.([a-zA-Z0-9_]+)', ct)))
-              print(f'cam_flash core: param Felder: {fields}')
               inject = '\n#ifndef CAM_FLASH_FIX_APPLIED\n#define CAM_FLASH_FIX_APPLIED\n'
               inject += '#ifndef QUERY_MAX_AVAIL_CURRENT\n#define QUERY_MAX_AVAIL_CURRENT 0\n#endif\n'
               inject += 'struct flash_led_param {\n'
@@ -157,7 +148,6 @@ jobs:
                   last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
                   parts.insert(last_inc+1, inject)
                   ct = '\n'.join(parts)
-                  print('cam_flash core: FORCIERT definiert')
               if ct != orig:
                   cp.write_text(ct)
                   print('cam_flash core gefixt')
@@ -170,10 +160,8 @@ jobs:
                   last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
                   parts.insert(last_inc+1, '\n#ifndef QUERY_MAX_AVAIL_CURRENT\n#define QUERY_MAX_AVAIL_CURRENT 0\n#endif\n')
                   f.write_text('\n'.join(parts))
-                  print(f'cam_flash {f.name}: QUERY als 0 definiert')
-          print('cam_flash fertig')
-
-          # 8. watchdog.h - NR_IPI
+                  print(f'cam_flash {f.name} gefixt')
+          # 8. watchdog.h
           wp = pathlib.Path('include/soc/qcom/watchdog.h')
           if wp.exists():
               wt = wp.read_text()
@@ -183,16 +171,14 @@ jobs:
                   parts.insert(last_inc+1, '#ifndef NR_IPI\n#define NR_IPI 8\n#endif')
                   wt = '\n'.join(parts)
                   wp.write_text(wt)
-                  print('watchdog.h: NR_IPI als 8 definiert')
-
-          # 9. msm_performance - core_ctl.h Stub
+                  print('watchdog.h gefixt')
+          # 9. core_ctl.h Stub
           core_ctl = pathlib.Path('include/linux/sched/core_ctl.h')
           if not core_ctl.exists():
               core_ctl.parent.mkdir(parents=True, exist_ok=True)
-              core_ctl.write_text('/* Stub fuer 5.4 - core_ctl gibt es erst ab 5.10 */\n#ifndef _LINUX_SCHED_CORE_CTL_H\n#define _LINUX_SCHED_CORE_CTL_H\nstruct core_ctl_notif_data { unsigned int cpu; };\nstatic inline void core_ctl_check(unsigned int cpu) {}\n#endif\n')
+              core_ctl.write_text('/* Stub fuer 5.4 */\n#ifndef _LINUX_SCHED_CORE_CTL_H\n#define _LINUX_SCHED_CORE_CTL_H\nstruct core_ctl_notif_data { unsigned int cpu; };\nstatic inline void core_ctl_check(unsigned int cpu) {}\n#endif\n')
               print('core_ctl.h Stub angelegt')
-
-          # 10. dynamic_debug.c - BEIDE Structs
+          # 10. dynamic_debug.c
           dp = pathlib.Path('lib/dynamic_debug.c')
           if dp.exists():
               dt = dp.read_text()
@@ -204,7 +190,6 @@ jobs:
                       funcs = {}
                       for key, val in re.findall(r'\.(\w+)\s*=\s*([a-zA-Z0-9_]+)', body):
                           funcs[key] = val
-                      print(f'dynamic_debug: fops Funktionen: {funcs}')
                       proc_block = '\nstatic const struct proc_ops ddebug_proc_ops = {\n'
                       mapping = {'open': 'proc_open', 'read': 'proc_read', 'write': 'proc_write', 'llseek': 'proc_lseek', 'release': 'proc_release', 'poll': 'proc_poll'}
                       for old_key, new_key in mapping.items():
@@ -213,23 +198,19 @@ jobs:
                       proc_block += '};\n'
                       dt = dt[:mm.end()] + proc_block + dt[mm.end():]
                       dt = dt.replace('proc_create("control", 0644, procfs_dir, &ddebug_proc_fops)', 'proc_create("control", 0644, procfs_dir, &ddebug_proc_ops)')
-                      print('dynamic_debug: ddebug_proc_ops daneben gebaut')
               if dt != orig:
                   dp.write_text(dt)
                   print('dynamic_debug gefixt')
-
-          # 11. LINK-Stubs - get_panel + icc_regmap_config + qti_flash_led_set_param (OHNE EXPORT fuer qti, sonst doppelt)
-          # + icnss_ipc_* Stubs als Notfall, falls ICNSS2 doch noch gebaut wird
+          # 11. LINK-Stubs
           stub = pathlib.Path('kernel/ksu_stubs.c')
-          stub.write_text('/* Stubs fuer Symbole, die in Scarlet 5.4 deklariert, aber nirgends definiert sind */\n#include <linux/regmap.h>\n#include <linux/module.h>\n\n/* lpm-levels.c will get_panel() */\nint get_panel(void) { return 0; }\nEXPORT_SYMBOL(get_panel);\n\n/* shima.c will icc_regmap_config */\nconst struct regmap_config icc_regmap_config = {\n\t.reg_bits = 32,\n\t.val_bits = 32,\n\t.max_register = 0x10000,\n\t.fast_io = true,\n};\nEXPORT_SYMBOL(icc_regmap_config);\n\n/* cam_flash_core.c will qti_flash_led_set_param() - KEIN EXPORT, sonst doppelt mit leds-qti-flash Modul */\nint qti_flash_led_set_param(void *fctrl, ...) { (void)fctrl; return 0; }\n\n/* icnss2.ko will icnss_ipc_log_* - falls ICNSS2 doch gebaut wird, nicht leer lassen */\nvoid *icnss_ipc_log_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_context);\nvoid *icnss_ipc_log_long_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_long_context);\nvoid *icnss_ipc_log_smp2p_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_smp2p_context);\nvoid *icnss_ipc_soc_wake_context = 0;\nEXPORT_SYMBOL(icnss_ipc_soc_wake_context);\n')
-          print('kernel/ksu_stubs.c angelegt (qti OHNE EXPORT, + icnss Stubs)')
+          stub.write_text('/* Stubs */\n#include <linux/regmap.h>\n#include <linux/module.h>\nint get_panel(void) { return 0; }\nEXPORT_SYMBOL(get_panel);\nconst struct regmap_config icc_regmap_config = {\n\t.reg_bits = 32,\n\t.val_bits = 32,\n\t.max_register = 0x10000,\n\t.fast_io = true,\n};\nEXPORT_SYMBOL(icc_regmap_config);\nint qti_flash_led_set_param(void *fctrl, ...) { (void)fctrl; return 0; }\nvoid *icnss_ipc_log_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_context);\nvoid *icnss_ipc_log_long_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_long_context);\nvoid *icnss_ipc_log_smp2p_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_smp2p_context);\nvoid *icnss_ipc_soc_wake_context = 0;\nEXPORT_SYMBOL(icnss_ipc_soc_wake_context);\n')
+          print('ksu_stubs.c angelegt')
           kmk = pathlib.Path('kernel/Makefile')
           kt = kmk.read_text()
           if 'ksu_stubs.o' not in kt:
               kt = kt.rstrip() + '\nobj-y += ksu_stubs.o\n'
               kmk.write_text(kt)
-              print('kernel/Makefile: ksu_stubs.o eingetragen')
-
+              print('ksu_stubs.o eingetragen')
           print('Alle Fixes fertig')
           PY
 
@@ -249,9 +230,7 @@ jobs:
           export OBJCOPY=llvm-objcopy
           export CLANG_TRIPLE=aarch64-linux-gnu-
           export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
-
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" xiaomi_stock_defconfig
-
           ./scripts/config --file out/.config \
             -e CONFIG_KSU \
             -e CONFIG_RTL8812AU \
@@ -274,15 +253,12 @@ jobs:
             -d CONFIG_ICNSS \
             -d CONFIG_SCHEDSTATS \
             -d CONFIG_SCHED_DEBUG
-
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" olddefconfig
-
-          # Nur Image + Module bauen, KEIN dtbs -> umgeht shima-gpu.dtsi Fehler
           make -j$(nproc) O=out ARCH=arm64 Image modules \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
 
-      - name: Package ZIP
+      - name: Package ZIP - FIXED AnyKernel3 für redwood A/B
         run: |
           if [ -f "kernel_src/out/arch/arm64/boot/Image.gz" ]; then
             cp kernel_src/out/arch/arm64/boot/Image.gz anykernel/Image.gz
@@ -291,6 +267,24 @@ jobs:
           fi
           mkdir -p anykernel/modules
           find kernel_src/out -name "*.ko" -exec cp {} anykernel/modules/ \; || true
+          # --- FIX: AnyKernel3 für redwood A/B + UFS, nicht OMAP ---
+          cd anykernel
+          # 1. block=auto -> findet selbst /dev/block/.../by-name/boot_b
+          sed -i 's|^block=.*|block=auto|' anykernel.sh
+          # 2. Slot-Device an -> A/B, sonst sucht er ohne _b
+          sed -i 's|^is_slot_device=.*|is_slot_device=1|' anykernel.sh
+          # 3. Kein Devicecheck, wir wissen dass es redwood ist
+          sed -i 's|^do.devicecheck=.*|do.devicecheck=0|' anykernel.sh
+          # 4. Module mit-installieren
+          sed -i 's|^do.modules=.*|do.modules=1|' anykernel.sh
+          # 5. Cleanup an
+          sed -i 's|^do.cleanup=.*|do.cleanup=1|' anykernel.sh
+          # 6. Kein dtb/dtbo in diesem ZIP, nur Image
+          sed -i 's|^do.dtb=.*|do.dtb=0|' anykernel.sh
+          sed -i 's|^do.dtbo=.*|do.dtbo=0|' anykernel.sh
+          echo "--- anykernel.sh Check ---"
+          grep -E "^(block=|is_slot_device=|do.devicecheck=|do.modules=|do.cleanup=|do.dtb=|do.dtbo=)" anykernel.sh
+          cd ..
           cd anykernel
           zip -r9 ../Monster-redwood-A13-LOS20.zip . -x ".git*" "README.md"
 
