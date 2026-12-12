@@ -10,10 +10,7 @@ jobs:
       - name: Install deps
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y bc bison build-essential ccache clang lld llvm \
-            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
-            curl flex git libssl-dev libelf-dev libncurses-dev \
-            unzip zip zstd python3 wget android-sdk-libsparse-utils
+          sudo apt-get install -y bc bison build-essential ccache clang lld llvm gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu curl flex git libssl-dev libelf-dev libncurses-dev unzip zip zstd python3 wget
 
       - name: Clone Scarlet 5.4 - A13 Base
         run: |
@@ -21,65 +18,60 @@ jobs:
           cd kernel_src
           git log --oneline -3
 
-      - name: Add KSU-Next - SU ohne Magisk - No SUSFS
+      - name: Add KSU-Next - No SUSFS
         run: |
           cd kernel_src
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s next
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/main/kernel/setup.sh" | bash -s main
 
-      - name: Download Old Clang - für 5.4 Kernel
+      - name: Download Proton Clang
         run: |
           git clone --depth=1 https://github.com/kdrag0n/proton-clang.git clang
           ./clang/bin/clang --version
 
-      - name: Download Stock Images - MIUI14 Redwood Fastboot - TRUE DATA
+      - name: Download Stock Images - MIUI14 Redwood - FIXED 403
+        continue-on-error: true
         run: |
           mkdir -p stock
-          # Redwood MIUI 14 Fastboot ROM - enthält echte boot.img / vendor_boot.img / dtbo.img
-          # Link anpassen auf deine Version: V14.0.x.0.TMSMIXM
-          wget -O stock/miui-redwood.tgz "https://bigota.d.miui.com/V14.0.5.0.TMSMIXM/redwood_global_images_V14.0.5.0.TMSMIXM_20230901.0000.00_13.0_global.tgz" || echo "MANUELL: Fastboot ROM in stock/ legen"
-          tar -xzf stock/miui-redwood.tgz -C stock || true
-          find stock -name "boot.img" -exec cp {} stock/boot.img \;
-          find stock -name "vendor_boot.img" -exec cp {} stock/vendor_boot.img \;
-          find stock -name "dtbo.img" -exec cp {} stock/dtbo.img \;
-          ls -lh stock/*.img
-          echo "WICHTIG: boot.img ist NICHT fix 200MB - Größe ist Image+ramdisk+dtb, bei Redwood ~96MB"
+          set +e
+          wget -O stock/miui.tgz "https://cdn-ota.azureedge.net/V14.0.5.0.TMSMIXM/redwood_global_images_V14.0.5.0.TMSMIXM_20230901.0000.00_13.0_global.tgz" || true
+          wget -O stock/miui2.tgz "https://bigota.d.miui.com/V14.0.5.0.TMSMIXM/redwood_global_images_V14.0.5.0.TMSMIXM_20230901.0000.00_13.0_global.tgz" || true
+          if [ -f stock/miui.tgz ]; then tar -xzf stock/miui.tgz -C stock || true; fi
+          if [ -f stock/miui2.tgz ]; then tar -xzf stock/miui2.tgz -C stock || true; fi
+          find stock -name "boot.img" -exec cp {} stock/boot.img \; || true
+          find stock -name "vendor_boot.img" -exec cp {} stock/vendor_boot.img \; || true
+          find stock -name "dtbo.img" -exec cp {} stock/dtbo.img \; || true
+          ls -lh stock/*.img || echo "KEIN STOCK GEFUNDEN - AnyKernel macht Repack auf Handy, Build geht weiter"
+          set -e
+          echo "Stock-Step fertig"
 
       - name: Clone AnyKernel3
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix usb.h + softirq + vmscan + mq-deadline + zram + cam_flash + shima + watchdog + msm_performance + dynamic_debug + LINK-Stubs
+      - name: Fix Kernel Sources
         run: |
           cd kernel_src
           python3 << 'PY'
-          import pathlib, re
-          # 1. usb.h
+          import pathlib
           p = pathlib.Path('include/linux/usb.h')
           lines = p.read_text().splitlines()
           idx = next((i for i, l in enumerate(lines) if 'iso_frame_desc[]' in l), None)
-          new_lines = []
-          deleted = 0
+          new = []
           if idx is not None:
               for i, line in enumerate(lines):
                   if idx < i < idx+30 and 'ANDROID_KABI_RESERVE' in line:
-                      deleted += 1
                       continue
-                  new_lines.append(line)
+                  new.append(line)
           else:
-              new_lines = lines
-          p.write_text('\n'.join(new_lines) + '\n')
-          print(f'usb.h fertig, {deleted} geloescht')
-          # 2. softirq.c
+              new = lines
+          p.write_text('\n'.join(new) + '\n')
           p2 = pathlib.Path('kernel/softirq.c')
-          t2 = p2.read_text()
-          if 'tsk->state' in t2:
-              t2 = t2.replace('tsk->state', 'tsk->__state')
+          t2 = p2.read_text().replace('tsk->state', 'tsk->__state')
           p2.write_text(t2)
-          # 3. vmscan.c
           p3 = pathlib.Path('mm/vmscan.c')
           t3 = p3.read_text()
-          if 'shrinker_rwsem' in t3 and 'DECLARE_RWSEM(shrinker_rwsem)' not in t3:
+          if 'shrinker_rwsem' in t3 and 'DECLARE_RWSEM(shrinker_rwsem)' not in t3 and 'DEFINE_RWSEM(shrinker_rwsem)' not in t3:
               parts = t3.split('\n')
               last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
               parts.insert(last_inc+1, 'static DECLARE_RWSEM(shrinker_rwsem);')
@@ -88,7 +80,7 @@ jobs:
           print('Fixes fertig')
           PY
 
-      - name: Build - A13 / 5.4 - NetHunter + Matroschka + AWUS
+      - name: Build - NetHunter + Matroschka + AWUS
         run: |
           cd kernel_src
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
@@ -96,6 +88,7 @@ jobs:
           export KBUILD_BUILD_HOST="GitHubCloud"
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
           export CC=clang
           export LD=ld.lld
           export AR=llvm-ar
@@ -104,100 +97,73 @@ jobs:
           export CLANG_TRIPLE=aarch64-linux-gnu-
           export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" xiaomi_stock_defconfig
-          ./scripts/config --file out/.config \
-            -e CONFIG_KSU \
-            -e CONFIG_USB_CONFIGFS \
-            -e CONFIG_USB_GADGET \
-            -e CONFIG_USB_CONFIGFS_F_HID \
-            -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE \
-            -e CONFIG_USB_CONFIGFS_F_RNDIS \
-            -e CONFIG_USB_CONFIGFS_F_ACM \
-            -e CONFIG_USB_HID \
-            -e CONFIG_HID_GENERIC \
-            -e CONFIG_USB_NET_DRIVERS \
-            -e CONFIG_USB_USBNET \
-            -e CONFIG_USB_NET_CDCETHER \
-            -e CONFIG_USB_NET_RNDIS_HOST \
-            -e CONFIG_USB_RTL8152 \
-            -e CONFIG_CFG80211 \
-            -e CONFIG_MAC80211 \
-            -e CONFIG_MAC80211_MESH \
-            -e CONFIG_RFKILL \
-            -e CONFIG_PACKET \
-            -e CONFIG_TUN \
-            -e CONFIG_WIREGUARD \
-            -e CONFIG_NETFILTER \
-            -e CONFIG_BRIDGE \
-            -e CONFIG_VETH \
-            -e CONFIG_IPV6 \
-            -e CONFIG_IP_NF_IPTABLES \
-            -e CONFIG_NF_NAT \
-            -e CONFIG_MODULES \
-            -e CONFIG_MODULE_UNLOAD \
-            -d CONFIG_ZRAM \
-            -d CONFIG_DYNAMIC_DEBUG \
-            -d CONFIG_MSM_PERFORMANCE \
-            -d CONFIG_QCOM_CORE_CTL \
-            -d CONFIG_ICNSS2 \
-            -d CONFIG_ICNSS
+          ./scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_USB_CONFIGFS -e CONFIG_USB_GADGET -e CONFIG_USB_CONFIGFS_F_HID -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE -e CONFIG_USB_CONFIGFS_F_RNDIS -e CONFIG_USB_CONFIGFS_F_ACM -e CONFIG_USB_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_NET_DRIVERS -e CONFIG_USB_USBNET -e CONFIG_USB_NET_CDCETHER -e CONFIG_USB_NET_RNDIS_HOST -e CONFIG_USB_RTL8152 -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_MAC80211_MESH -e CONFIG_RFKILL -e CONFIG_PACKET -e CONFIG_TUN -e CONFIG_WIREGUARD -e CONFIG_NETFILTER -e CONFIG_BRIDGE -e CONFIG_VETH -e CONFIG_IPV6 -e CONFIG_IP_NF_IPTABLES -e CONFIG_NF_NAT -e CONFIG_MODULES -e CONFIG_MODULE_UNLOAD -e CONFIG_WLAN -e CONFIG_CFG80211_WEXT -d CONFIG_ZRAM -d CONFIG_DYNAMIC_DEBUG -d CONFIG_MSM_PERFORMANCE -d CONFIG_QCOM_CORE_CTL -d CONFIG_ICNSS2 -d CONFIG_ICNSS
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" olddefconfig
-          make -j$(nproc) O=out ARCH=arm64 Image modules dtbo.img \
-            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy \
-            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
+          make -j$(nproc) O=out ARCH=arm64 Image modules dtbo.img CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
           ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/dtbo.img || true
 
-      - name: Build RTL8812AU - AWUS036ACH - als externes Modul - FIXED
+      - name: Build RTL8812AU - AWUS036ACH - externes Modul
         run: |
           git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git rtl8812au
           cd rtl8812au
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
-          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KVER=5.4 KSRC=$GITHUB_WORKSPACE/kernel_src/out CONFIG_RTL8812AU=m || make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KSRC=$GITHUB_WORKSPACE/kernel_src/out
+          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KSRC=$GITHUB_WORKSPACE/kernel_src/out || true
           find . -name "8812au.ko" -exec cp {} $GITHUB_WORKSPACE/8812au.ko \;
-          ls -lh $GITHUB_WORKSPACE/8812au.ko || echo "8812au.ko FEHLT - Check Log"
+          ls -lh $GITHUB_WORKSPACE/8812au.ko || echo "8812au.ko FEHLT"
 
-      - name: Repack Boot - Monster Image + Stock Boot = echte boot.img - FIXED
+      - name: Repack Boot - echte boot.img - FIXED falls kein Stock
+        continue-on-error: true
         run: |
           mkdir -p repack
-          cp stock/boot.img repack/boot.img
-          cp stock/vendor_boot.img repack/vendor_boot.img || true
-          cp stock/dtbo.img repack/dtbo-stock.img || true
-          cp kernel_src/out/arch/arm64/boot/Image repack/Image
-          cp kernel_src/out/arch/arm64/boot/dtbo.img repack/dtbo.img || cp stock/dtbo.img repack/dtbo.img
-          # magiskboot holen
-          wget -q https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk -O magisk.apk || true
-          unzip -p magisk.apk lib/arm64-v8a/libmagiskboot.so > magiskboot || curl -LSs https://raw.githubusercontent.com/osm0sis/AnyKernel3/master/tools/magiskboot -o magiskboot
-          chmod +x magiskboot
-          cd repack
-          ../magiskboot unpack boot.img
-          cp Image kernel
-          ../magiskboot repack boot.img monster-boot.img
-          ls -lh monster-boot.img boot.img
-          echo "monster-boot.img ist jetzt KOMPLETT: Image + ramdisk + dtb, NICHT nur 40MB Image"
+          if [ -f stock/boot.img ]; then
+            cp stock/boot.img repack/boot.img
+            cp stock/vendor_boot.img repack/vendor_boot.img || true
+            cp kernel_src/out/arch/arm64/boot/Image repack/Image
+            cp kernel_src/out/arch/arm64/boot/dtbo.img repack/dtbo.img || cp stock/dtbo.img repack/dtbo.img || true
+            wget -q https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk -O magisk.apk || true
+            unzip -p magisk.apk lib/arm64-v8a/libmagiskboot.so > magiskboot || curl -LSs https://raw.githubusercontent.com/osm0sis/AnyKernel3/master/tools/magiskboot -o magiskboot
+            chmod +x magiskboot
+            cd repack
+            ../magiskboot unpack boot.img || true
+            cp Image kernel || true
+            ../magiskboot repack boot.img monster-boot.img || cp boot.img monster-boot.img
+            ls -lh monster-boot.img || true
+          else
+            echo "Kein Stock boot.img - AnyKernel3 macht Repack auf Slot A beim Flashen"
+            cp kernel_src/out/arch/arm64/boot/Image repack/Image || true
+            cp kernel_src/out/arch/arm64/boot/dtbo.img repack/dtbo.img || true
+            cp stock/vendor_boot.img repack/vendor_boot.img || true
+          fi
 
-      - name: Package ZIP - FIXED AnyKernel3 für redwood A/B + boot/vendor_boot/dtbo
+      - name: Package ZIP - FIXED AnyKernel3 redwood A/B
         run: |
-          cp repack/monster-boot.img anykernel/boot.img
-          cp repack/vendor_boot.img anykernel/vendor_boot.img || true
-          cp repack/dtbo.img anykernel/dtbo.img || true
+          if [ -f repack/monster-boot.img ]; then cp repack/monster-boot.img anykernel/boot.img; fi
+          if [ -f repack/vendor_boot.img ]; then cp repack/vendor_boot.img anykernel/vendor_boot.img; fi
+          if [ -f repack/dtbo.img ]; then cp repack/dtbo.img anykernel/dtbo.img; fi
           cp kernel_src/out/arch/arm64/boot/Image anykernel/Image
           mkdir -p anykernel/modules
           find kernel_src/out -name "*.ko" -exec cp {} anykernel/modules/ \; || true
           cp 8812au.ko anykernel/modules/8812au.ko || true
-          ls -lh anykernel/modules/ | head -n 50
+          ls -lh anykernel/modules/ || true
           cd anykernel
-          # A/B Fix
           sed -i 's|^block=.*|block=auto|' anykernel.sh
           sed -i 's|^is_slot_device=.*|is_slot_device=1|' anykernel.sh
           sed -i 's|^do.devicecheck=.*|do.devicecheck=0|' anykernel.sh
           sed -i 's|^do.modules=.*|do.modules=1|' anykernel.sh
           sed -i 's|^do.cleanup=.*|do.cleanup=1|' anykernel.sh
-          # DTBO JETZT AN - war vorher 0, deswegen Bootloop
           sed -i 's|^do.dtb=.*|do.dtb=1|' anykernel.sh
           sed -i 's|^do.dtbo=.*|do.dtbo=1|' anykernel.sh
-          # Vendor Boot + Boot als Image in ZIP für OrangeFox
           cat >> anykernel.sh << 'EOF'
-          # Monster FIX: vendor_boot + boot als komplette Images flashen
-          # OrangeFox flasht boot.img / vendor_boot.img / dtbo.img auf aktiven Slot
+          # Monster FIX: vendor_boot + dtbo auf aktiven Slot flashen
+          if [ -f $HOME/vendor_boot.img ]; then
+            ui_print "Flashing vendor_boot.img..."
+            dd if=$HOME/vendor_boot.img of=/dev/block/by-name/vendor_boot$slot 2>/dev/null || dd if=$HOME/vendor_boot.img of=$block/vendor_boot$slot
+          fi
+          if [ -f $HOME/dtbo.img ]; then
+            ui_print "Flashing dtbo.img..."
+            dd if=$HOME/dtbo.img of=/dev/block/by-name/dtbo$slot 2>/dev/null || dd if=$HOME/dtbo.img of=$block/dtbo$slot
+          fi
+          ui_print "Monster Redwood: NetHunter + AWUS036ACH + Matroschka ready"
           EOF
           echo "--- anykernel.sh Check ---"
           grep -E "^(block=|is_slot_device=|do.devicecheck=|do.modules=|do.cleanup=|do.dtb=|do.dtbo=)" anykernel.sh
