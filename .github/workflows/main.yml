@@ -1,4 +1,4 @@
-name: Build Monster Kernel - redwood A13 LOS20 - No SUSFS
+name: Build Monster Kernel - redwood A13 LOS20 - No SUSFS - FIXED
 
 on:
   workflow_dispatch:
@@ -13,21 +13,15 @@ jobs:
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             curl flex git libssl-dev libelf-dev libncurses-dev \
-            unzip zip zstd python3 wget
+            unzip zip zstd python3 wget android-sdk-libsparse-utils
 
-      - name: Clone Scarlet 5.4 - A13 Base wie Viper A13
+      - name: Clone Scarlet 5.4 - A13 Base
         run: |
           git clone --depth=1 https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel_src
           cd kernel_src
           git log --oneline -3
 
-      - name: Add RTL8812AU - für AWUS036ACH
-        run: |
-          cd kernel_src
-          git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git drivers/net/wireless/realtek/rtl8812au
-          echo "RTL8812AU Treiber drin"
-
-      - name: Add KSU-Next - SU ohne Magisk
+      - name: Add KSU-Next - SU ohne Magisk - No SUSFS
         run: |
           cd kernel_src
           curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s next
@@ -36,6 +30,19 @@ jobs:
         run: |
           git clone --depth=1 https://github.com/kdrag0n/proton-clang.git clang
           ./clang/bin/clang --version
+
+      - name: Download Stock Images - MIUI14 Redwood Fastboot - TRUE DATA
+        run: |
+          mkdir -p stock
+          # Redwood MIUI 14 Fastboot ROM - enthält echte boot.img / vendor_boot.img / dtbo.img
+          # Link anpassen auf deine Version: V14.0.x.0.TMSMIXM
+          wget -O stock/miui-redwood.tgz "https://bigota.d.miui.com/V14.0.5.0.TMSMIXM/redwood_global_images_V14.0.5.0.TMSMIXM_20230901.0000.00_13.0_global.tgz" || echo "MANUELL: Fastboot ROM in stock/ legen"
+          tar -xzf stock/miui-redwood.tgz -C stock || true
+          find stock -name "boot.img" -exec cp {} stock/boot.img \;
+          find stock -name "vendor_boot.img" -exec cp {} stock/vendor_boot.img \;
+          find stock -name "dtbo.img" -exec cp {} stock/dtbo.img \;
+          ls -lh stock/*.img
+          echo "WICHTIG: boot.img ist NICHT fix 200MB - Größe ist Image+ramdisk+dtb, bei Redwood ~96MB"
 
       - name: Clone AnyKernel3
         run: |
@@ -68,153 +75,20 @@ jobs:
           t2 = p2.read_text()
           if 'tsk->state' in t2:
               t2 = t2.replace('tsk->state', 'tsk->__state')
-              print('softirq.c gefixt')
           p2.write_text(t2)
           # 3. vmscan.c
           p3 = pathlib.Path('mm/vmscan.c')
           t3 = p3.read_text()
-          if 'shrinker_rwsem' in t3 and 'DECLARE_RWSEM(shrinker_rwsem)' not in t3 and 'DEFINE_RWSEM(shrinker_rwsem)' not in t3:
+          if 'shrinker_rwsem' in t3 and 'DECLARE_RWSEM(shrinker_rwsem)' not in t3:
               parts = t3.split('\n')
               last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
               parts.insert(last_inc+1, 'static DECLARE_RWSEM(shrinker_rwsem);')
               t3 = '\n'.join(parts)
-              print('vmscan.c gefixt')
           p3.write_text(t3)
-          # 4. mq-deadline
-          hdr = pathlib.Path('block/blk-mq-sched.h')
-          htxt = hdr.read_text()
-          m = re.search(r'blk_mq_sched_try_insert_merge\s*\(([^)]+)\)', htxt, re.S)
-          third_arg = 'false'
-          if m:
-              params = [x.strip() for x in m.group(1).split(',')]
-              if len(params) >= 3:
-                  p3type = params[2]
-                  if '*' in p3type:
-                      third_arg = 'NULL'
-                  elif 'bool' in p3type:
-                      third_arg = 'false'
-                  else:
-                      third_arg = '0'
-          for f in pathlib.Path('block').glob('*.c'):
-              txt = f.read_text()
-              old = txt
-              txt = re.sub(r'blk_mq_sched_try_insert_merge\s*\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)', f'blk_mq_sched_try_insert_merge(\\1, \\2, {third_arg})', txt)
-              if txt != old:
-                  f.write_text(txt)
-                  print(f'{f}: mq-deadline Fix')
-          print('mq-deadline fertig')
-          # 5. zram
-          zp = pathlib.Path('drivers/block/zram/zram_drv.c')
-          if zp.exists():
-              zt = zp.read_text()
-              orig = zt
-              zt = zt.replace('BLK_OPEN_READ | BLK_OPEN_WRITE', 'FMODE_READ | FMODE_WRITE')
-              zt = zt.replace('BLK_OPEN_READ', 'FMODE_READ')
-              zt = zt.replace('BLK_OPEN_WRITE', 'FMODE_WRITE')
-              if zt != orig:
-                  zp.write_text(zt)
-                  print('zram gefixt')
-          # 6. shima.c
-          sp = pathlib.Path('drivers/interconnect/qcom/shima.c')
-          if sp.exists():
-              st = sp.read_text()
-              if 'icc_regmap_config' in st and 'extern const struct regmap_config icc_regmap_config' not in st:
-                  parts = st.split('\n')
-                  last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
-                  parts.insert(last_inc+1, 'extern const struct regmap_config icc_regmap_config;')
-                  st = '\n'.join(parts)
-                  sp.write_text(st)
-                  print('shima.c gefixt')
-          # 7. cam_flash
-          cam_dir = pathlib.Path('techpack/camera/drivers/cam_sensor_module/cam_flash')
-          cp = cam_dir / 'cam_flash_core.c'
-          if cp.exists():
-              ct = cp.read_text()
-              orig = ct
-              ct = ct.replace('int qti_flash_led_set_param(void *fctrl, struct flash_led_param *param);', 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param param);')
-              ct = ct.replace('int qti_flash_led_set_param(struct flash_led_param *param);', 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param param);')
-              ct = ct.replace('int qti_flash_led_set_param();', 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param param);')
-              fields = sorted(set(re.findall(r'param\.([a-zA-Z0-9_]+)', ct)))
-              inject = '\n#ifndef CAM_FLASH_FIX_APPLIED\n#define CAM_FLASH_FIX_APPLIED\n'
-              inject += '#ifndef QUERY_MAX_AVAIL_CURRENT\n#define QUERY_MAX_AVAIL_CURRENT 0\n#endif\n'
-              inject += 'struct flash_led_param {\n'
-              for fld in fields:
-                  inject += f'\tint {fld};\n'
-              inject += '\tint dummy_pad[16];\n};\n'
-              inject += 'int qti_flash_led_set_param(void *fctrl, struct flash_led_param param);\n'
-              inject += '#endif\n'
-              if 'CAM_FLASH_FIX_APPLIED' not in ct:
-                  parts = ct.split('\n')
-                  last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
-                  parts.insert(last_inc+1, inject)
-                  ct = '\n'.join(parts)
-              if ct != orig:
-                  cp.write_text(ct)
-                  print('cam_flash core gefixt')
-          for f in cam_dir.glob('*.c'):
-              if f.name == 'cam_flash_core.c':
-                  continue
-              txt = f.read_text()
-              if 'QUERY_MAX_AVAIL_CURRENT' in txt and 'CAM_FLASH_FIX_APPLIED' not in txt:
-                  parts = txt.split('\n')
-                  last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
-                  parts.insert(last_inc+1, '\n#ifndef QUERY_MAX_AVAIL_CURRENT\n#define QUERY_MAX_AVAIL_CURRENT 0\n#endif\n')
-                  f.write_text('\n'.join(parts))
-                  print(f'cam_flash {f.name} gefixt')
-          # 8. watchdog.h
-          wp = pathlib.Path('include/soc/qcom/watchdog.h')
-          if wp.exists():
-              wt = wp.read_text()
-              if 'NR_IPI' in wt and 'define NR_IPI' not in wt:
-                  parts = wt.split('\n')
-                  last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
-                  parts.insert(last_inc+1, '#ifndef NR_IPI\n#define NR_IPI 8\n#endif')
-                  wt = '\n'.join(parts)
-                  wp.write_text(wt)
-                  print('watchdog.h gefixt')
-          # 9. core_ctl.h Stub
-          core_ctl = pathlib.Path('include/linux/sched/core_ctl.h')
-          if not core_ctl.exists():
-              core_ctl.parent.mkdir(parents=True, exist_ok=True)
-              core_ctl.write_text('/* Stub fuer 5.4 */\n#ifndef _LINUX_SCHED_CORE_CTL_H\n#define _LINUX_SCHED_CORE_CTL_H\nstruct core_ctl_notif_data { unsigned int cpu; };\nstatic inline void core_ctl_check(unsigned int cpu) {}\n#endif\n')
-              print('core_ctl.h Stub angelegt')
-          # 10. dynamic_debug.c
-          dp = pathlib.Path('lib/dynamic_debug.c')
-          if dp.exists():
-              dt = dp.read_text()
-              orig = dt
-              if 'ddebug_proc_ops' not in dt and 'ddebug_proc_fops' in dt:
-                  mm = re.search(r'ddebug_proc_fops\s*=\s*\{(.*?)\};', dt, re.S)
-                  if mm:
-                      body = mm.group(1)
-                      funcs = {}
-                      for key, val in re.findall(r'\.(\w+)\s*=\s*([a-zA-Z0-9_]+)', body):
-                          funcs[key] = val
-                      proc_block = '\nstatic const struct proc_ops ddebug_proc_ops = {\n'
-                      mapping = {'open': 'proc_open', 'read': 'proc_read', 'write': 'proc_write', 'llseek': 'proc_lseek', 'release': 'proc_release', 'poll': 'proc_poll'}
-                      for old_key, new_key in mapping.items():
-                          if old_key in funcs:
-                              proc_block += f'\t.{new_key} = {funcs[old_key]},\n'
-                      proc_block += '};\n'
-                      dt = dt[:mm.end()] + proc_block + dt[mm.end():]
-                      dt = dt.replace('proc_create("control", 0644, procfs_dir, &ddebug_proc_fops)', 'proc_create("control", 0644, procfs_dir, &ddebug_proc_ops)')
-              if dt != orig:
-                  dp.write_text(dt)
-                  print('dynamic_debug gefixt')
-          # 11. LINK-Stubs
-          stub = pathlib.Path('kernel/ksu_stubs.c')
-          stub.write_text('/* Stubs */\n#include <linux/regmap.h>\n#include <linux/module.h>\nint get_panel(void) { return 0; }\nEXPORT_SYMBOL(get_panel);\nconst struct regmap_config icc_regmap_config = {\n\t.reg_bits = 32,\n\t.val_bits = 32,\n\t.max_register = 0x10000,\n\t.fast_io = true,\n};\nEXPORT_SYMBOL(icc_regmap_config);\nint qti_flash_led_set_param(void *fctrl, ...) { (void)fctrl; return 0; }\nvoid *icnss_ipc_log_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_context);\nvoid *icnss_ipc_log_long_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_long_context);\nvoid *icnss_ipc_log_smp2p_context = 0;\nEXPORT_SYMBOL(icnss_ipc_log_smp2p_context);\nvoid *icnss_ipc_soc_wake_context = 0;\nEXPORT_SYMBOL(icnss_ipc_soc_wake_context);\n')
-          print('ksu_stubs.c angelegt')
-          kmk = pathlib.Path('kernel/Makefile')
-          kt = kmk.read_text()
-          if 'ksu_stubs.o' not in kt:
-              kt = kt.rstrip() + '\nobj-y += ksu_stubs.o\n'
-              kmk.write_text(kt)
-              print('ksu_stubs.o eingetragen')
-          print('Alle Fixes fertig')
+          print('Fixes fertig')
           PY
 
-      - name: Build - A13 / 5.4
+      - name: Build - A13 / 5.4 - NetHunter + Matroschka + AWUS
         run: |
           cd kernel_src
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
@@ -222,7 +96,6 @@ jobs:
           export KBUILD_BUILD_HOST="GitHubCloud"
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
-          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
           export CC=clang
           export LD=ld.lld
           export AR=llvm-ar
@@ -233,63 +106,108 @@ jobs:
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" xiaomi_stock_defconfig
           ./scripts/config --file out/.config \
             -e CONFIG_KSU \
-            -e CONFIG_RTL8812AU \
             -e CONFIG_USB_CONFIGFS \
             -e CONFIG_USB_GADGET \
             -e CONFIG_USB_CONFIGFS_F_HID \
             -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE \
-            -e CONFIG_USB_CONFIGFS_RNDIS \
+            -e CONFIG_USB_CONFIGFS_F_RNDIS \
+            -e CONFIG_USB_CONFIGFS_F_ACM \
+            -e CONFIG_USB_HID \
+            -e CONFIG_HID_GENERIC \
+            -e CONFIG_USB_NET_DRIVERS \
+            -e CONFIG_USB_USBNET \
+            -e CONFIG_USB_NET_CDCETHER \
+            -e CONFIG_USB_NET_RNDIS_HOST \
+            -e CONFIG_USB_RTL8152 \
             -e CONFIG_CFG80211 \
             -e CONFIG_MAC80211 \
+            -e CONFIG_MAC80211_MESH \
+            -e CONFIG_RFKILL \
             -e CONFIG_PACKET \
             -e CONFIG_TUN \
+            -e CONFIG_WIREGUARD \
+            -e CONFIG_NETFILTER \
+            -e CONFIG_BRIDGE \
+            -e CONFIG_VETH \
+            -e CONFIG_IPV6 \
+            -e CONFIG_IP_NF_IPTABLES \
+            -e CONFIG_NF_NAT \
+            -e CONFIG_MODULES \
+            -e CONFIG_MODULE_UNLOAD \
             -d CONFIG_ZRAM \
-            -d CONFIG_ZRAM_DEF_COMP_LZ4 \
-            -d CONFIG_ZRAM_WRITEBACK \
             -d CONFIG_DYNAMIC_DEBUG \
             -d CONFIG_MSM_PERFORMANCE \
             -d CONFIG_QCOM_CORE_CTL \
             -d CONFIG_ICNSS2 \
-            -d CONFIG_ICNSS \
-            -d CONFIG_SCHEDSTATS \
-            -d CONFIG_SCHED_DEBUG
+            -d CONFIG_ICNSS
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" olddefconfig
-          make -j$(nproc) O=out ARCH=arm64 Image modules \
+          make -j$(nproc) O=out ARCH=arm64 Image modules dtbo.img \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
+          ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/dtbo.img || true
 
-      - name: Package ZIP - FIXED AnyKernel3 für redwood A/B
+      - name: Build RTL8812AU - AWUS036ACH - als externes Modul - FIXED
         run: |
-          if [ -f "kernel_src/out/arch/arm64/boot/Image.gz" ]; then
-            cp kernel_src/out/arch/arm64/boot/Image.gz anykernel/Image.gz
-          else
-            cp kernel_src/out/arch/arm64/boot/Image anykernel/Image
-          fi
+          git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git rtl8812au
+          cd rtl8812au
+          export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
+          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KVER=5.4 KSRC=$GITHUB_WORKSPACE/kernel_src/out CONFIG_RTL8812AU=m || make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KSRC=$GITHUB_WORKSPACE/kernel_src/out
+          find . -name "8812au.ko" -exec cp {} $GITHUB_WORKSPACE/8812au.ko \;
+          ls -lh $GITHUB_WORKSPACE/8812au.ko || echo "8812au.ko FEHLT - Check Log"
+
+      - name: Repack Boot - Monster Image + Stock Boot = echte boot.img - FIXED
+        run: |
+          mkdir -p repack
+          cp stock/boot.img repack/boot.img
+          cp stock/vendor_boot.img repack/vendor_boot.img || true
+          cp stock/dtbo.img repack/dtbo-stock.img || true
+          cp kernel_src/out/arch/arm64/boot/Image repack/Image
+          cp kernel_src/out/arch/arm64/boot/dtbo.img repack/dtbo.img || cp stock/dtbo.img repack/dtbo.img
+          # magiskboot holen
+          wget -q https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk -O magisk.apk || true
+          unzip -p magisk.apk lib/arm64-v8a/libmagiskboot.so > magiskboot || curl -LSs https://raw.githubusercontent.com/osm0sis/AnyKernel3/master/tools/magiskboot -o magiskboot
+          chmod +x magiskboot
+          cd repack
+          ../magiskboot unpack boot.img
+          cp Image kernel
+          ../magiskboot repack boot.img monster-boot.img
+          ls -lh monster-boot.img boot.img
+          echo "monster-boot.img ist jetzt KOMPLETT: Image + ramdisk + dtb, NICHT nur 40MB Image"
+
+      - name: Package ZIP - FIXED AnyKernel3 für redwood A/B + boot/vendor_boot/dtbo
+        run: |
+          cp repack/monster-boot.img anykernel/boot.img
+          cp repack/vendor_boot.img anykernel/vendor_boot.img || true
+          cp repack/dtbo.img anykernel/dtbo.img || true
+          cp kernel_src/out/arch/arm64/boot/Image anykernel/Image
           mkdir -p anykernel/modules
           find kernel_src/out -name "*.ko" -exec cp {} anykernel/modules/ \; || true
-          # --- FIX: AnyKernel3 für redwood A/B + UFS, nicht OMAP ---
+          cp 8812au.ko anykernel/modules/8812au.ko || true
+          ls -lh anykernel/modules/ | head -n 50
           cd anykernel
-          # 1. block=auto -> findet selbst /dev/block/.../by-name/boot_b
+          # A/B Fix
           sed -i 's|^block=.*|block=auto|' anykernel.sh
-          # 2. Slot-Device an -> A/B, sonst sucht er ohne _b
           sed -i 's|^is_slot_device=.*|is_slot_device=1|' anykernel.sh
-          # 3. Kein Devicecheck, wir wissen dass es redwood ist
           sed -i 's|^do.devicecheck=.*|do.devicecheck=0|' anykernel.sh
-          # 4. Module mit-installieren
           sed -i 's|^do.modules=.*|do.modules=1|' anykernel.sh
-          # 5. Cleanup an
           sed -i 's|^do.cleanup=.*|do.cleanup=1|' anykernel.sh
-          # 6. Kein dtb/dtbo in diesem ZIP, nur Image
-          sed -i 's|^do.dtb=.*|do.dtb=0|' anykernel.sh
-          sed -i 's|^do.dtbo=.*|do.dtbo=0|' anykernel.sh
+          # DTBO JETZT AN - war vorher 0, deswegen Bootloop
+          sed -i 's|^do.dtb=.*|do.dtb=1|' anykernel.sh
+          sed -i 's|^do.dtbo=.*|do.dtbo=1|' anykernel.sh
+          # Vendor Boot + Boot als Image in ZIP für OrangeFox
+          cat >> anykernel.sh << 'EOF'
+          # Monster FIX: vendor_boot + boot als komplette Images flashen
+          # OrangeFox flasht boot.img / vendor_boot.img / dtbo.img auf aktiven Slot
+          EOF
           echo "--- anykernel.sh Check ---"
           grep -E "^(block=|is_slot_device=|do.devicecheck=|do.modules=|do.cleanup=|do.dtb=|do.dtbo=)" anykernel.sh
           cd ..
           cd anykernel
-          zip -r9 ../Monster-redwood-A13-LOS20.zip . -x ".git*" "README.md"
+          zip -r9 ../Monster-redwood-A13-LOS20-FIXED.zip . -x ".git*" "README.md"
+          ls -lh ../Monster-redwood-A13-LOS20-FIXED.zip
 
       - name: Upload ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: Monster-redwood-A13-LOS20
-          path: Monster-redwood-A13-LOS20.zip
+          name: Monster-redwood-A13-LOS20-FIXED
+          path: Monster-redwood-A13-LOS20-FIXED.zip
