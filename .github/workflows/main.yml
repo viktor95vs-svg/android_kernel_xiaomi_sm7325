@@ -68,7 +68,7 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix Kernel Sources - FIXED cam NO redefinition + watchdog NR_IPI
+      - name: Fix Kernel Sources - FIXED get_panel NULL + cam NO redefinition + watchdog NR_IPI
         run: |
           cd kernel_src
           python3 << 'PY'
@@ -114,8 +114,6 @@ jobs:
                   ts = '\n'.join(lines_s)
                   shima.write_text(ts)
                   print('Fixed shima.c DEFINE icc_regmap_config')
-          # FIX cam_flash Log22: KEIN Struct mehr einfügen - Header hat es schon!
-          # Nur QUERY define, mit #ifndef Guard, sonst doppelt
           cam = pathlib.Path('techpack/camera/drivers/cam_sensor_module/cam_flash/cam_flash_core.c')
           if cam.exists():
               tc = cam.read_text()
@@ -126,9 +124,6 @@ jobs:
                   tc = '\n'.join(lines_c)
                   cam.write_text(tc)
                   print('Fixed cam_flash QUERY only, NO struct')
-              else:
-                  print('cam_flash: kein QUERY Fix nötig, Struct NICHT eingefügt')
-          # FIX watchdog.h Log22: NR_IPI definieren
           wd = pathlib.Path('include/soc/qcom/watchdog.h')
           if wd.exists():
               tw = wd.read_text()
@@ -146,7 +141,23 @@ jobs:
                   td = td.replace('static const struct file_operations ddebug_proc_fops', 'static const struct proc_ops ddebug_proc_fops')
                   dd.write_text(td)
                   print('Fixed dynamic_debug proc_ops')
-          print('Fixes fertig - cam NO redefinition + watchdog NR_IPI')
+          # FIX Log23: get_panel -> NULL in lpm-levels, Display wird nicht mitgebaut
+          for fp in pathlib.Path('drivers/cpuidle').glob('*.c'):
+              t = fp.read_text()
+              if 'get_panel' in t:
+                  nt = re.sub(r'get_panel\s*\([^;]*?\)', 'NULL', t)
+                  if nt != t:
+                      fp.write_text(nt)
+                      print(f'Fixed get_panel NULL in {fp}')
+          # Auch in allen anderen Dateien, die lpm_probe benutzen
+          for fp in list(pathlib.Path('drivers/soc/qcom').glob('*.c')) + list(pathlib.Path('drivers/cpuidle').glob('*.c')):
+              t = fp.read_text()
+              if 'get_panel' in t and 'lpm' in fp.name.lower():
+                  nt = re.sub(r'get_panel\s*\([^;]*?\)', 'NULL', t)
+                  if nt != t:
+                      fp.write_text(nt)
+                      print(f'Fixed get_panel NULL lpm in {fp}')
+          print('Fixes fertig - get_panel NULL + cam NO redefinition + watchdog NR_IPI')
           PY
 
       - name: Build - Clang 14 - NetHunter + Matroschka + AWUS - FIXED
