@@ -1,4 +1,4 @@
-name: Build Monster Kernel - redwood A13 LOS20 - No SUSFS - FIXED
+name: Build Monster Kernel - redwood
 
 on:
   workflow_dispatch:
@@ -7,25 +7,25 @@ jobs:
   build-kernel:
     runs-on: ubuntu-22.04
     steps:
-            - name: Install deps
+      - name: Install deps
         run: |
           sudo apt-get update -y
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu curl flex git libssl-dev libelf-dev libncurses-dev unzip zip zstd python3 wget
 
-            - name: Clone Scarlet 5.4 - A13 Base
+      - name: Clone Scarlet 5.4 - A13 Base
         run: |
           git clone --depth=1 https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel_src
           cd kernel_src
           git log --oneline -3
 
-            - name: Add KSU-Next - No SUSFS - LEGACY for 5.4 qgki
+      - name: Add KSU-Next - No SUSFS - LEGACY for 5.4 qgki
         run: |
           cd kernel_src
           curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
           echo "KSU-Next Legacy drin"
           ls -d drivers/kernelsu || ls -d KernelSU || echo "KSU Ordner Check"
 
-            - name: Download Clang 14 - r450784d - FIXED Mirror
+      - name: Download Clang 14 - r450784d - FIXED Mirror
         run: |
           rm -rf clang
           echo "Versuch 1: crDroid Mirror Clang 14"
@@ -45,7 +45,7 @@ jobs:
           ./clang/bin/clang --version
           ls clang/bin/ | head -20
 
-            - name: Download Stock Images - V14.0.2.0.TMSMIXM - DEINE VERSION
+      - name: Download Stock Images - V14.0.2.0.TMSMIXM - DEINE VERSION
         continue-on-error: true
         run: |
           mkdir -p stock
@@ -63,12 +63,12 @@ jobs:
           set -e
           echo "Stock-Step fertig"
 
-            - name: Clone AnyKernel3
+      - name: Clone AnyKernel3
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           ls anykernel/
 
-            - name: Fix Kernel Sources - FIXED CFI aus + module-lto.lds ALIGN_CFI + get_panel
+      - name: Fix Kernel Sources - FIXED CFI aus + module-lto.lds ALIGN_CFI + get_panel
         run: |
           cd kernel_src
           python3 << 'PY'
@@ -189,7 +189,7 @@ jobs:
           print('Fixes fertig - CFI + module-lto + get_panel')
           PY
 
-            - name: Build - Clang 14 - NetHunter + Matroschka + AWUS - FIXED
+      - name: Build - Clang 14 - NetHunter + Matroschka + AWUS - FIXED
         run: |
           cd kernel_src
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
@@ -214,7 +214,7 @@ jobs:
           ls -lh out/arch/arm64/boot/Image || true
           echo "Build ohne dtbs fertig - dtbo kommt aus Stock"
 
-            - name: Build RTL8812AU - AWUS036ACH - FIXED Clang Flag
+      - name: Build RTL8812AU - AWUS036ACH - FIXED Clang Flag
         run: |
           git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git rtl8812au
           cd rtl8812au
@@ -226,7 +226,7 @@ jobs:
           find . -name "8812au.ko" -exec cp {} $GITHUB_WORKSPACE/8812au.ko \;
           ls -lh $GITHUB_WORKSPACE/8812au.ko || echo "8812au.ko FEHLT"
 
-            - name: Repack Boot - echte boot.img - FIXED falls kein Stock
+      - name: Repack Boot - echte boot.img - FIXED falls kein Stock
         continue-on-error: true
         run: |
           mkdir -p repack
@@ -250,7 +250,7 @@ jobs:
             cp stock/vendor_boot.img repack/vendor_boot.img || true
           fi
 
-            - name: Package ZIP - REDWOOD ONLY - eigene anykernel.sh
+      - name: Package ZIP - REDWOOD ONLY - eigene anykernel.sh
         run: |
           if [ -f repack/monster-boot.img ]; then cp repack/monster-boot.img anykernel/boot.img; fi
           if [ -f repack/vendor_boot.img ]; then cp repack/vendor_boot.img anykernel/vendor_boot.img; fi
@@ -260,7 +260,6 @@ jobs:
           find kernel_src/out -name "*.ko" -exec cp {} anykernel/modules/ \; || true
           cp 8812au.ko anykernel/modules/8812au.ko || true
           ls -lh anykernel/modules/ || true
-          # REDWOOD ONLY: alte Beispiel-anykernel.sh weg, eigene schreiben
           cat > anykernel/anykernel.sh << 'AK3EOF'
           # AnyKernel3 - Monster Redwood - LOS20 - A13
           properties() { '
@@ -299,7 +298,7 @@ jobs:
           zip -r9 ../Monster-redwood-A13-LOS20-FIXED.zip . -x ".git*" "README.md"
           ls -lh ../Monster-redwood-A13-LOS20-FIXED.zip
 
-            - name: Upload ZIP
+      - name: Upload ZIP
         uses: actions/upload-artifact@v4
         with:
           name: Monster-redwood-A13-LOS20-FIXED
