@@ -258,7 +258,7 @@ jobs:
             cp stock/vendor_boot.img repack/vendor_boot.img || true
           fi
 
-      - name: Package ZIP - REDWOOD ONLY - eigene anykernel.sh - STRIP ALL
+      - name: Package ZIP - REDWOOD ONLY - FIXED block=/dev/block/by-name/boot - OrangeFox Virtual-AB
         run: |
           if [ -f repack/monster-boot.img ]; then cp repack/monster-boot.img anykernel/boot.img; fi
           if [ -f repack/vendor_boot.img ]; then cp repack/vendor_boot.img anykernel/vendor_boot.img; fi
@@ -273,7 +273,7 @@ jobs:
           ls -lh anykernel/modules/ | grep -E "8812|88XX" || echo "ALFA .ko FEHLT in modules/"
           du -sh anykernel/modules/
           cat > anykernel/anykernel.sh << 'AK3EOF'
-          # AnyKernel3 - Monster Redwood - LOS20 - A13
+          # AnyKernel3 - Monster Redwood - LOS20 - A13 - FIXED OrangeFox Virtual-AB
           properties() { '
           kernel.string=Monster Redwood by MonsterBuilder
           do.devicecheck=0
@@ -283,7 +283,7 @@ jobs:
           do.cleanuponabort=0
           '; }
 
-          block=auto;
+          block=/dev/block/by-name/boot;
           is_slot_device=1;
           ramdisk_compression=auto;
           patch_vbmeta_flag=auto;
@@ -294,18 +294,19 @@ jobs:
           write_boot;
 
           if [ -f $HOME/vendor_boot.img ]; then
-            ui_print "Flashing vendor_boot.img..."
-            dd if=$HOME/vendor_boot.img of=/dev/block/by-name/vendor_boot$slot 2>/dev/null || dd if=$HOME/vendor_boot.img of=$block/vendor_boot$slot
+            ui_print "Flashing vendor_boot.img to vendor_boot$slot..."
+            dd if=$HOME/vendor_boot.img of=/dev/block/by-name/vendor_boot$slot
           fi
           if [ -f $HOME/dtbo.img ]; then
-            ui_print "Flashing dtbo.img..."
-            dd if=$HOME/dtbo.img of=/dev/block/by-name/dtbo$slot 2>/dev/null || dd if=$HOME/dtbo.img of=$block/dtbo$slot
+            ui_print "Flashing dtbo.img to dtbo$slot..."
+            dd if=$HOME/dtbo.img of=/dev/block/by-name/dtbo$slot
           fi
           ui_print "Monster Redwood: NetHunter + AWUS036ACH + Matroschka ready"
           AK3EOF
           echo "--- REDWOOD anykernel.sh Check ---"
           cat anykernel/anykernel.sh
           grep -i "maguro\|toro\|tuna\|omap" anykernel/anykernel.sh && echo "FEHLER: Altes Beispiel noch drin!" || echo "OK: Kein maguro/omap mehr drin - nur Redwood"
+          grep "block=/dev/block/by-name/boot" anykernel/anykernel.sh && echo "OK: block FIX drin" || echo "FEHLER: block FIX fehlt!"
           cd anykernel
           zip -r9 ../Monster-redwood-A13-LOS20-FIXED.zip . -x ".git*" "README.md"
           ls -lh ../Monster-redwood-A13-LOS20-FIXED.zip
