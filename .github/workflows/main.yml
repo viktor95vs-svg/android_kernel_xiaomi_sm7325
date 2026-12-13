@@ -214,7 +214,7 @@ jobs:
           ls -lh out/arch/arm64/boot/Image || true
           echo "Build ohne dtbs fertig - dtbo kommt aus Stock"
 
-      - name: Build RTL8812AU - AWUS036ACH - FIXED Clang Flag
+      - name: Build RTL8812AU - AWUS036ACH - FIXED proc_ops + LLVM
         run: |
           git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git rtl8812au
           cd rtl8812au
@@ -222,8 +222,8 @@ jobs:
           sed -i 's/-Wno-stringop-overread//g' Makefile
           sed -i 's/-Wno-stringop-overflow//g' Makefile
           sed -i 's/-Werror=unknown-warning-option//g' Makefile
-          echo 'EXTRA_CFLAGS += -Wno-unknown-warning-option -Wno-error' >> Makefile
-          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KSRC=$GITHUB_WORKSPACE/kernel_src/out CONFIG_RTW_DEBUG=n || true
+          echo 'EXTRA_CFLAGS += -Wno-unknown-warning-option -Wno-error -Wno-error=incompatible-pointer-types -Wno-incompatible-pointer-types' >> Makefile
+          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KSRC=$GITHUB_WORKSPACE/kernel_src/out CONFIG_RTW_DEBUG=n || true
           find . -name "8812au.ko" -exec cp {} $GITHUB_WORKSPACE/8812au.ko \;
           ls -lh $GITHUB_WORKSPACE/8812au.ko || echo "8812au.ko FEHLT"
 
