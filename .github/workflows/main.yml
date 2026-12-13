@@ -25,6 +25,12 @@ jobs:
           echo "KSU-Next Legacy drin"
           ls -d drivers/kernelsu || ls -d KernelSU || echo "KSU Ordner Check"
 
+      - name: Download Clang 14 - r450784d - FIXED fuer 5.4
+        run: |
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_clang-r450784d.git clang
+          ./clang/bin/clang --version
+          ls clang/bin/ | head -20
+
       - name: Download Stock Images - V14.0.2.0.TMSMIXM - DEINE VERSION
         continue-on-error: true
         run: |
@@ -48,7 +54,7 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix Kernel Sources - GCC + sched + DTC
+      - name: Fix Kernel Sources
         run: |
           cd kernel_src
           python3 << 'PY'
@@ -76,42 +82,40 @@ jobs:
               parts.insert(last_inc+1, 'static DECLARE_RWSEM(shrinker_rwsem);')
               t3 = '\n'.join(parts)
           p3.write_text(t3)
-          # Fix sched stats.h - Clang/GCC trace conflict
-          p4 = pathlib.Path('kernel/sched/stats.h')
-          t4 = p4.read_text()
-          # Die Funktionen in stats.h kollidieren mit trace/events/sched.h bei neuem Compiler
-          # Wir machen sie static inline, damit sie nicht als extern deklariert werden
-          t4 = t4.replace('int schedstat_enabled(void)', 'static inline int schedstat_enabled(void)')
-          p4.write_text(t4)
           print('Fixes fertig')
           PY
 
-      - name: Build - GCC - NetHunter + Matroschka + AWUS - FIXED no dtbs
+      - name: Build - Clang 14 - NetHunter + Matroschka + AWUS - FIXED
         run: |
           cd kernel_src
+          export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
           export KBUILD_BUILD_USER="MonsterBuilder"
           export KBUILD_BUILD_HOST="GitHubCloud"
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
           export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
-          export CC=gcc
-          export LD=ld
-          export AR=aarch64-linux-gnu-ar
-          export NM=aarch64-linux-gnu-nm
-          export OBJCOPY=aarch64-linux-gnu-objcopy
-          export KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch"
-          make -j$(nproc) O=out ARCH=arm64 CC=gcc CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int" xiaomi_stock_defconfig
+          export CC=clang
+          export LD=ld.lld
+          export AR=llvm-ar
+          export NM=llvm-nm
+          export OBJCOPY=llvm-objcopy
+          export CLANG_TRIPLE=aarch64-linux-gnu-
+          export LLVM=1
+          export LLVM_IAS=1
+          export KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int"
+          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int" xiaomi_stock_defconfig
           ./scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_KSU_KPROBE_HOOKS -e CONFIG_KPROBES -e CONFIG_KPROBE_EVENTS -e CONFIG_USB_CONFIGFS -e CONFIG_USB_GADGET -e CONFIG_USB_CONFIGFS_F_HID -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE -e CONFIG_USB_CONFIGFS_F_RNDIS -e CONFIG_USB_CONFIGFS_F_ACM -e CONFIG_USB_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_NET_DRIVERS -e CONFIG_USB_USBNET -e CONFIG_USB_NET_CDCETHER -e CONFIG_USB_NET_RNDIS_HOST -e CONFIG_USB_RTL8152 -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_MAC80211_MESH -e CONFIG_RFKILL -e CONFIG_PACKET -e CONFIG_TUN -e CONFIG_WIREGUARD -e CONFIG_NETFILTER -e CONFIG_BRIDGE -e CONFIG_VETH -e CONFIG_IPV6 -e CONFIG_IP_NF_IPTABLES -e CONFIG_NF_NAT -e CONFIG_MODULES -e CONFIG_MODULE_UNLOAD -e CONFIG_WLAN -e CONFIG_CFG80211_WEXT -d CONFIG_ZRAM -d CONFIG_DYNAMIC_DEBUG -d CONFIG_MSM_PERFORMANCE -d CONFIG_QCOM_CORE_CTL -d CONFIG_ICNSS2 -d CONFIG_ICNSS -d CONFIG_SCHEDSTATS -d CONFIG_DEBUG_INFO -d CONFIG_DEBUG_INFO_BTF
-          yes "" | make -j$(nproc) O=out ARCH=arm64 CC=gcc CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int" olddefconfig
-          make -j$(nproc) O=out ARCH=arm64 Image modules CC=gcc LD=ld AR=aarch64-linux-gnu-ar NM=aarch64-linux-gnu-nm OBJCOPY=aarch64-linux-gnu-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int"
+          yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int" olddefconfig
+          make -j$(nproc) O=out ARCH=arm64 Image modules CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int"
           ls -lh out/arch/arm64/boot/Image || true
           echo "Build ohne dtbs fertig - dtbo kommt aus Stock"
 
-      - name: Build RTL8812AU - AWUS036ACH - externes Modul - GCC
+      - name: Build RTL8812AU - AWUS036ACH - externes Modul
         run: |
           git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git rtl8812au
           cd rtl8812au
-          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=gcc KSRC=$GITHUB_WORKSPACE/kernel_src/out || true
+          export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
+          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KSRC=$GITHUB_WORKSPACE/kernel_src/out || true
           find . -name "8812au.ko" -exec cp {} $GITHUB_WORKSPACE/8812au.ko \;
           ls -lh $GITHUB_WORKSPACE/8812au.ko || echo "8812au.ko FEHLT"
 
