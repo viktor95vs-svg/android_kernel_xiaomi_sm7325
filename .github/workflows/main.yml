@@ -18,29 +18,33 @@ jobs:
           cd kernel_src
           git log --oneline -3
 
-      - name: Add KSU-Next - No SUSFS
+      - name: Add KSU-Next - No SUSFS - LEGACY for 5.4 qgki
         run: |
           cd kernel_src
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/main/kernel/setup.sh" | bash -s main
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
+          echo "KSU-Next Legacy drin"
+          ls -d drivers/kernelsu || ls -d KernelSU || echo "KSU Ordner Check"
 
       - name: Download Proton Clang
         run: |
           git clone --depth=1 https://github.com/kdrag0n/proton-clang.git clang
           ./clang/bin/clang --version
 
-      - name: Download Stock Images - MIUI14 Redwood - FIXED 403
+      - name: Download Stock Images - V14.0.2.0.TMSMIXM - DEINE VERSION
         continue-on-error: true
         run: |
           mkdir -p stock
           set +e
-          wget -O stock/miui.tgz "https://cdn-ota.azureedge.net/V14.0.5.0.TMSMIXM/redwood_global_images_V14.0.5.0.TMSMIXM_20230901.0000.00_13.0_global.tgz" || true
-          wget -O stock/miui2.tgz "https://bigota.d.miui.com/V14.0.5.0.TMSMIXM/redwood_global_images_V14.0.5.0.TMSMIXM_20230901.0000.00_13.0_global.tgz" || true
+          wget -O stock/miui.tgz "https://bigota.d.miui.com/V14.0.2.0.TMSMIXM/redwood_global_images_V14.0.2.0.TMSMIXM_20230210.0000.00_13.0_global.tgz" || true
+          wget -O stock/miui2.tgz "https://cdn-ota.azureedge.net/V14.0.2.0.TMSMIXM/redwood_global_images_V14.0.2.0.TMSMIXM_20230210.0000.00_13.0_global.tgz" || true
+          wget -O stock/miui3.tgz "https://bigota.d.miui.com/V14.0.5.0.TMSMIXM/redwood_global_images_V14.0.5.0.TMSMIXM_20230901.0000.00_13.0_global.tgz" || true
           if [ -f stock/miui.tgz ]; then tar -xzf stock/miui.tgz -C stock || true; fi
           if [ -f stock/miui2.tgz ]; then tar -xzf stock/miui2.tgz -C stock || true; fi
+          if [ -f stock/miui3.tgz ]; then tar -xzf stock/miui3.tgz -C stock || true; fi
           find stock -name "boot.img" -exec cp {} stock/boot.img \; || true
           find stock -name "vendor_boot.img" -exec cp {} stock/vendor_boot.img \; || true
           find stock -name "dtbo.img" -exec cp {} stock/dtbo.img \; || true
-          ls -lh stock/*.img || echo "KEIN STOCK GEFUNDEN - AnyKernel macht Repack auf Handy, Build geht weiter"
+          ls -lh stock/*.img || echo "KEIN STOCK - AnyKernel macht Repack auf Handy, Build geht weiter"
           set -e
           echo "Stock-Step fertig"
 
@@ -97,7 +101,7 @@ jobs:
           export CLANG_TRIPLE=aarch64-linux-gnu-
           export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" xiaomi_stock_defconfig
-          ./scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_USB_CONFIGFS -e CONFIG_USB_GADGET -e CONFIG_USB_CONFIGFS_F_HID -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE -e CONFIG_USB_CONFIGFS_F_RNDIS -e CONFIG_USB_CONFIGFS_F_ACM -e CONFIG_USB_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_NET_DRIVERS -e CONFIG_USB_USBNET -e CONFIG_USB_NET_CDCETHER -e CONFIG_USB_NET_RNDIS_HOST -e CONFIG_USB_RTL8152 -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_MAC80211_MESH -e CONFIG_RFKILL -e CONFIG_PACKET -e CONFIG_TUN -e CONFIG_WIREGUARD -e CONFIG_NETFILTER -e CONFIG_BRIDGE -e CONFIG_VETH -e CONFIG_IPV6 -e CONFIG_IP_NF_IPTABLES -e CONFIG_NF_NAT -e CONFIG_MODULES -e CONFIG_MODULE_UNLOAD -e CONFIG_WLAN -e CONFIG_CFG80211_WEXT -d CONFIG_ZRAM -d CONFIG_DYNAMIC_DEBUG -d CONFIG_MSM_PERFORMANCE -d CONFIG_QCOM_CORE_CTL -d CONFIG_ICNSS2 -d CONFIG_ICNSS
+          ./scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_KSU_KPROBE_HOOKS -e CONFIG_KPROBES -e CONFIG_KPROBE_EVENTS -e CONFIG_USB_CONFIGFS -e CONFIG_USB_GADGET -e CONFIG_USB_CONFIGFS_F_HID -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE -e CONFIG_USB_CONFIGFS_F_RNDIS -e CONFIG_USB_CONFIGFS_F_ACM -e CONFIG_USB_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_NET_DRIVERS -e CONFIG_USB_USBNET -e CONFIG_USB_NET_CDCETHER -e CONFIG_USB_NET_RNDIS_HOST -e CONFIG_USB_RTL8152 -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_MAC80211_MESH -e CONFIG_RFKILL -e CONFIG_PACKET -e CONFIG_TUN -e CONFIG_WIREGUARD -e CONFIG_NETFILTER -e CONFIG_BRIDGE -e CONFIG_VETH -e CONFIG_IPV6 -e CONFIG_IP_NF_IPTABLES -e CONFIG_NF_NAT -e CONFIG_MODULES -e CONFIG_MODULE_UNLOAD -e CONFIG_WLAN -e CONFIG_CFG80211_WEXT -d CONFIG_ZRAM -d CONFIG_DYNAMIC_DEBUG -d CONFIG_MSM_PERFORMANCE -d CONFIG_QCOM_CORE_CTL -d CONFIG_ICNSS2 -d CONFIG_ICNSS
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" olddefconfig
           make -j$(nproc) O=out ARCH=arm64 Image modules dtbo.img CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
           ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/dtbo.img || true
