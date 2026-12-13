@@ -258,7 +258,7 @@ jobs:
             cp stock/vendor_boot.img repack/vendor_boot.img || true
           fi
 
-      - name: Package ZIP - REDWOOD ONLY - FIXED block=bootdevice/by-name/boot - OrangeFox Qualcomm
+      - name: Package ZIP - REDWOOD ONLY - BYPASS AK3 Unable to determine partition
         run: |
           if [ -f repack/monster-boot.img ]; then cp repack/monster-boot.img anykernel/boot.img; fi
           if [ -f repack/vendor_boot.img ]; then cp repack/vendor_boot.img anykernel/vendor_boot.img; fi
@@ -273,7 +273,7 @@ jobs:
           ls -lh anykernel/modules/ | grep -E "8812|88XX" || echo "ALFA .ko FEHLT in modules/"
           du -sh anykernel/modules/
           cat > anykernel/anykernel.sh << 'AK3EOF'
-          # AnyKernel3 - Monster Redwood - LOS20 - A13 - FIXED OrangeFox Qualcomm bootdevice
+          # AnyKernel3 - Monster Redwood - LOS20 - A13 - BYPASS Unable to determine partition
           properties() { '
           kernel.string=Monster Redwood by MonsterBuilder
           do.devicecheck=0
@@ -290,41 +290,118 @@ jobs:
 
           . tools/ak3-core.sh;
 
-          # Fallback falls bootdevice Pfad in dieser Recovery nicht existiert
-          if [ ! -e "$block$slot" ]; then
-            ui_print "bootdevice Pfad nicht gefunden, versuche /dev/block/by-name/boot$slot..."
-            block=/dev/block/by-name/boot;
-          fi
-          if [ ! -e "$block$slot" ]; then
-            ui_print "Versuche /dev/block/platform/soc/1d84000.ufshc/by-name/boot$slot..."
-            for f in /dev/block/platform/*/by-name/boot$slot; do
-              if [ -e "$f" ]; then
-                block=${f%$slot};
-                break;
+          # --- BYPASS: AK3 dump_boot/write_boot komplett ueberschreiben ---
+          # AK3 bricht sonst mit "Unable to determine partition" ab, bevor unser Code laeuft
+          # Wir suchen die Partition selbst und flashen per magiskboot + dd
+
+          find_boot() {
+            # Slot aus OrangeFox / getprop lesen
+            SLOT=""
+            if [ -f /proc/cmdline ]; then
+              SLOT=$(grep -o "androidboot.slot_suffix=[^ ]*" /proc/cmdline | cut -d= -f2)
+            fi
+            if [ -z "$SLOT" ]; then
+              SLOT=$(getprop ro.boot.slot_suffix 2>/dev/null)
+            fi
+            if [ -z "$SLOT" ]; then
+              SLOT="_a"
+            fi
+            echo "Slot erkannt: $SLOT" >> /tmp/monster.log
+            ui_print "Slot erkannt: $SLOT";
+            # Alle moeglichen Pfade durchprobieren
+            for CAND in \
+              "/dev/block/bootdevice/by-name/boot$SLOT" \
+              "/dev/block/by-name/boot$SLOT" \
+              "/dev/block/platform/soc/1d84000.ufshc/by-name/boot$SLOT" \
+              "/dev/block/platform/soc/1d84000.ufshc/by-name/boot_a" \
+              "/dev/block/platform/soc/1d84000.ufshc/by-name/boot_b" \
+              "/dev/block/bootdevice/by-name/boot_a" \
+              "/dev/block/bootdevice/by-name/boot_b" \
+              "/dev/block/by-name/boot_a" \
+              "/dev/block/by-name/boot_b"; do
+              if [ -e "$CAND" ]; then
+                echo "$CAND"
+                return 0
               fi
             done
-          fi
-          ui_print "Benutze boot Partition: $block$slot";
+            # Wildcard als letzter Versuch
+            for F in /dev/block/platform/*/by-name/boot$SLOT /dev/block/platform/*/by-name/boot_a; do
+              if [ -e "$F" ]; then
+                echo "$F"
+                return 0
+              fi
+            done
+            echo ""
+            return 1
+          }
+
+          dump_boot() {
+            ui_print "Monster BYPASS: Suche boot Partition selbst...";
+            BOOT_PART=$(find_boot);
+            if [ -z "$BOOT_PART" ]; then
+              ui_print "FEHLER: Keine boot Partition gefunden!";
+              ui_print "Suche in /dev/block:";
+              ls /dev/block/bootdevice/by-name/ 2>/dev/null || ui_print "bootdevice/by-name fehlt";
+              ls /dev/block/by-name/ 2>/dev/null || ui_print "by-name fehlt";
+              ls /dev/block/platform/*/by-name/ 2>/dev/null | head -n 50;
+              abort "Keine boot Partition gefunden - Abbruch, nichts geflasht";
+            fi
+            ui_print "Gefunden: $BOOT_PART";
+            BOOT_PART_FILE="$BOOT_PART";
+            # AK3 Variablen setzen, damit write_boot weiss was zu tun ist
+            block="$BOOT_PART";
+            # boot.img aus ZIP oder aus Partition dumpen
+            if [ -f $HOME/boot.img ]; then
+              ui_print "Benutze boot.img aus ZIP...";
+              cp $HOME/boot.img /tmp/boot.img;
+            else
+              ui_print "Dumpe $BOOT_PART nach /tmp/boot.img...";
+              dd if=$BOOT_PART of=/tmp/boot.img;
+            fi
+            # Mit magiskboot entpacken, Kernel tauschen, repacken
+            cd /tmp;
+            $BIN/magiskboot unpack boot.img || $HOME/tools/magiskboot unpack boot.img || /tmp/magiskboot unpack boot.img || true;
+            cp $HOME/Image kernel 2>/dev/null || cp $HOME/Image /tmp/kernel;
+            $BIN/magiskboot repack boot.img new-boot.img || $HOME/tools/magiskboot repack boot.img new-boot.img || true;
+            if [ -f new-boot.img ]; then
+              cp new-boot.img /tmp/new-boot.img;
+              ui_print "Repack OK: new-boot.img erstellt";
+            else
+              ui_print "Repack failed, benutze Original boot.img";
+              cp boot.img new-boot.img;
+            fi
+            cd $HOME;
+          }
+
+          write_boot() {
+            ui_print "Flashe new-boot.img nach $BOOT_PART_FILE...";
+            dd if=/tmp/new-boot.img of=$BOOT_PART_FILE;
+            ui_print "Boot geflasht!";
+          }
 
           dump_boot;
           write_boot;
 
           # vendor_boot + dtbo ueber gleichen Basis-Pfad wie boot
-          BASE=$(dirname $block);
+          BASE=$(dirname $BOOT_PART_FILE);
           if [ -f $HOME/vendor_boot.img ]; then
-            ui_print "Flashing vendor_boot.img to $BASE/vendor_boot$slot..."
-            dd if=$HOME/vendor_boot.img of=$BASE/vendor_boot$slot
+            SLOT2=$(echo $BOOT_PART_FILE | grep -o "_[ab]$" || echo "_a");
+            ui_print "Flashing vendor_boot.img to $BASE/vendor_boot$SLOT2...";
+            dd if=$HOME/vendor_boot.img of=$BASE/vendor_boot$SLOT2 || ui_print "vendor_boot flash fehlgeschlagen, weiter";
           fi
           if [ -f $HOME/dtbo.img ]; then
-            ui_print "Flashing dtbo.img to $BASE/dtbo$slot..."
-            dd if=$HOME/dtbo.img of=$BASE/dtbo$slot
+            SLOT2=$(echo $BOOT_PART_FILE | grep -o "_[ab]$" || echo "_a");
+            ui_print "Flashing dtbo.img to $BASE/dtbo$SLOT2...";
+            dd if=$HOME/dtbo.img of=$BASE/dtbo$SLOT2 || ui_print "dtbo flash fehlgeschlagen, weiter";
           fi
-          ui_print "Monster Redwood: NetHunter + AWUS036ACH + Matroschka ready"
+          ui_print "Monster Redwood: NetHunter + AWUS036ACH + Matroschka ready";
+          ui_print "Monster BYPASS: Fertig - kein Unable to determine mehr";
           AK3EOF
           echo "--- REDWOOD anykernel.sh Check ---"
           cat anykernel/anykernel.sh
           grep -i "maguro\|toro\|tuna\|omap" anykernel/anykernel.sh && echo "FEHLER: Altes Beispiel noch drin!" || echo "OK: Kein maguro/omap mehr drin - nur Redwood"
-          grep "block=/dev/block/bootdevice/by-name/boot" anykernel/anykernel.sh && echo "OK: block FIX drin" || echo "FEHLER: block FIX fehlt!"
+          grep "BYPASS" anykernel/anykernel.sh && echo "OK: BYPASS drin" || echo "FEHLER: BYPASS fehlt!"
+          grep "find_boot" anykernel/anykernel.sh && echo "OK: find_boot drin" || echo "FEHLER: find_boot fehlt!"
           cd anykernel
           zip -r9 ../Monster-redwood-A13-LOS20-FIXED.zip . -x ".git*" "README.md"
           ls -lh ../Monster-redwood-A13-LOS20-FIXED.zip
