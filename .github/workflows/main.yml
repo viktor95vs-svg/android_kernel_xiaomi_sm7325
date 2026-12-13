@@ -84,7 +84,7 @@ jobs:
           print('Fixes fertig')
           PY
 
-      - name: Build - NetHunter + Matroschka + AWUS
+      - name: Build - NetHunter + Matroschka + AWUS - FIXED dtbo
         run: |
           cd kernel_src
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
@@ -102,9 +102,11 @@ jobs:
           export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" xiaomi_stock_defconfig
           ./scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_KSU_KPROBE_HOOKS -e CONFIG_KPROBES -e CONFIG_KPROBE_EVENTS -e CONFIG_USB_CONFIGFS -e CONFIG_USB_GADGET -e CONFIG_USB_CONFIGFS_F_HID -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE -e CONFIG_USB_CONFIGFS_F_RNDIS -e CONFIG_USB_CONFIGFS_F_ACM -e CONFIG_USB_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_NET_DRIVERS -e CONFIG_USB_USBNET -e CONFIG_USB_NET_CDCETHER -e CONFIG_USB_NET_RNDIS_HOST -e CONFIG_USB_RTL8152 -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_MAC80211_MESH -e CONFIG_RFKILL -e CONFIG_PACKET -e CONFIG_TUN -e CONFIG_WIREGUARD -e CONFIG_NETFILTER -e CONFIG_BRIDGE -e CONFIG_VETH -e CONFIG_IPV6 -e CONFIG_IP_NF_IPTABLES -e CONFIG_NF_NAT -e CONFIG_MODULES -e CONFIG_MODULE_UNLOAD -e CONFIG_WLAN -e CONFIG_CFG80211_WEXT -d CONFIG_ZRAM -d CONFIG_DYNAMIC_DEBUG -d CONFIG_MSM_PERFORMANCE -d CONFIG_QCOM_CORE_CTL -d CONFIG_ICNSS2 -d CONFIG_ICNSS
-          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" olddefconfig
-          make -j$(nproc) O=out ARCH=arm64 Image modules dtbo.img CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
-          ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/dtbo.img || true
+          yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error" olddefconfig
+          make -j$(nproc) O=out ARCH=arm64 Image modules dtbs CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error"
+          ls -lh out/arch/arm64/boot/Image || true
+          find out -name "*.dtb" | head -20 || true
+          find out -name "dtbo.img" || echo "Kein dtbo.img - Scarlet baut nur dtbs, das ist OK, wir nehmen Stock dtbo"
 
       - name: Build RTL8812AU - AWUS036ACH - externes Modul
         run: |
