@@ -141,7 +141,6 @@ jobs:
                   td = td.replace('static const struct file_operations ddebug_proc_fops', 'static const struct proc_ops ddebug_proc_fops')
                   dd.write_text(td)
                   print('Fixed dynamic_debug proc_ops')
-          # FIX Log25: get_panel mit richtiger Signatur
           lpm = pathlib.Path('drivers/cpuidle/lpm-levels.c')
           if lpm.exists():
               tl = lpm.read_text()
@@ -180,7 +179,6 @@ jobs:
                   lines_l.insert(li+1, stub)
                   print('Fixed get_panel DEFINE eingefügt')
               lpm.write_text('\n'.join(lines_l))
-          # FIX Log26: module-lto.lds ALIGN_CFI -> ALIGN(8), sonst versteht ld.lld das nicht
           lds = pathlib.Path('scripts/module-lto.lds')
           if lds.exists():
               tl = lds.read_text()
@@ -216,12 +214,16 @@ jobs:
           ls -lh out/arch/arm64/boot/Image || true
           echo "Build ohne dtbs fertig - dtbo kommt aus Stock"
 
-      - name: Build RTL8812AU - AWUS036ACH - externes Modul
+      - name: Build RTL8812AU - AWUS036ACH - FIXED Clang Flag
         run: |
           git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git rtl8812au
           cd rtl8812au
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
-          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KSRC=$GITHUB_WORKSPACE/kernel_src/out || true
+          sed -i 's/-Wno-stringop-overread//g' Makefile
+          sed -i 's/-Wno-stringop-overflow//g' Makefile
+          sed -i 's/-Werror//g' Makefile
+          sed -i 's/CONFIG_RTW_DEBUG.*/CONFIG_RTW_DEBUG = n/' Makefile || true
+          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KSRC=$GITHUB_WORKSPACE/kernel_src/out EXTRA_CFLAGS="-Wno-unknown-warning-option -Wno-error -Wno-error=implicit-function-declaration" || true
           find . -name "8812au.ko" -exec cp {} $GITHUB_WORKSPACE/8812au.ko \;
           ls -lh $GITHUB_WORKSPACE/8812au.ko || echo "8812au.ko FEHLT"
 
