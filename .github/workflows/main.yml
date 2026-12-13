@@ -258,7 +258,7 @@ jobs:
             cp stock/vendor_boot.img repack/vendor_boot.img || true
           fi
 
-      - name: Package ZIP - REDWOOD ONLY - FIXED block=/dev/block/by-name/boot - OrangeFox Virtual-AB
+      - name: Package ZIP - REDWOOD ONLY - FIXED block=bootdevice/by-name/boot - OrangeFox Qualcomm
         run: |
           if [ -f repack/monster-boot.img ]; then cp repack/monster-boot.img anykernel/boot.img; fi
           if [ -f repack/vendor_boot.img ]; then cp repack/vendor_boot.img anykernel/vendor_boot.img; fi
@@ -273,7 +273,7 @@ jobs:
           ls -lh anykernel/modules/ | grep -E "8812|88XX" || echo "ALFA .ko FEHLT in modules/"
           du -sh anykernel/modules/
           cat > anykernel/anykernel.sh << 'AK3EOF'
-          # AnyKernel3 - Monster Redwood - LOS20 - A13 - FIXED OrangeFox Virtual-AB
+          # AnyKernel3 - Monster Redwood - LOS20 - A13 - FIXED OrangeFox Qualcomm bootdevice
           properties() { '
           kernel.string=Monster Redwood by MonsterBuilder
           do.devicecheck=0
@@ -283,30 +283,48 @@ jobs:
           do.cleanuponabort=0
           '; }
 
-          block=/dev/block/by-name/boot;
+          block=/dev/block/bootdevice/by-name/boot;
           is_slot_device=1;
           ramdisk_compression=auto;
           patch_vbmeta_flag=auto;
 
           . tools/ak3-core.sh;
 
+          # Fallback falls bootdevice Pfad in dieser Recovery nicht existiert
+          if [ ! -e "$block$slot" ]; then
+            ui_print "bootdevice Pfad nicht gefunden, versuche /dev/block/by-name/boot$slot..."
+            block=/dev/block/by-name/boot;
+          fi
+          if [ ! -e "$block$slot" ]; then
+            ui_print "Versuche /dev/block/platform/soc/1d84000.ufshc/by-name/boot$slot..."
+            for f in /dev/block/platform/*/by-name/boot$slot; do
+              if [ -e "$f" ]; then
+                block=${f%$slot};
+                break;
+              fi
+            done
+          fi
+          ui_print "Benutze boot Partition: $block$slot";
+
           dump_boot;
           write_boot;
 
+          # vendor_boot + dtbo ueber gleichen Basis-Pfad wie boot
+          BASE=$(dirname $block);
           if [ -f $HOME/vendor_boot.img ]; then
-            ui_print "Flashing vendor_boot.img to vendor_boot$slot..."
-            dd if=$HOME/vendor_boot.img of=/dev/block/by-name/vendor_boot$slot
+            ui_print "Flashing vendor_boot.img to $BASE/vendor_boot$slot..."
+            dd if=$HOME/vendor_boot.img of=$BASE/vendor_boot$slot
           fi
           if [ -f $HOME/dtbo.img ]; then
-            ui_print "Flashing dtbo.img to dtbo$slot..."
-            dd if=$HOME/dtbo.img of=/dev/block/by-name/dtbo$slot
+            ui_print "Flashing dtbo.img to $BASE/dtbo$slot..."
+            dd if=$HOME/dtbo.img of=$BASE/dtbo$slot
           fi
           ui_print "Monster Redwood: NetHunter + AWUS036ACH + Matroschka ready"
           AK3EOF
           echo "--- REDWOOD anykernel.sh Check ---"
           cat anykernel/anykernel.sh
           grep -i "maguro\|toro\|tuna\|omap" anykernel/anykernel.sh && echo "FEHLER: Altes Beispiel noch drin!" || echo "OK: Kein maguro/omap mehr drin - nur Redwood"
-          grep "block=/dev/block/by-name/boot" anykernel/anykernel.sh && echo "OK: block FIX drin" || echo "FEHLER: block FIX fehlt!"
+          grep "block=/dev/block/bootdevice/by-name/boot" anykernel/anykernel.sh && echo "OK: block FIX drin" || echo "FEHLER: block FIX fehlt!"
           cd anykernel
           zip -r9 ../Monster-redwood-A13-LOS20-FIXED.zip . -x ".git*" "README.md"
           ls -lh ../Monster-redwood-A13-LOS20-FIXED.zip
