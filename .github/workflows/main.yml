@@ -68,7 +68,7 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix Kernel Sources - FIXED get_panel mit richtiger Signatur
+      - name: Fix Kernel Sources - FIXED CFI aus + module-lto.lds ALIGN_CFI + get_panel
         run: |
           cd kernel_src
           python3 << 'PY'
@@ -141,11 +141,10 @@ jobs:
                   td = td.replace('static const struct file_operations ddebug_proc_fops', 'static const struct proc_ops ddebug_proc_fops')
                   dd.write_text(td)
                   print('Fixed dynamic_debug proc_ops')
-          # FIX Log25: get_panel mit RICHTIGER Signatur - aus Aufrufstelle ableiten
+          # FIX Log25: get_panel mit richtiger Signatur
           lpm = pathlib.Path('drivers/cpuidle/lpm-levels.c')
           if lpm.exists():
               tl = lpm.read_text()
-              # Aufrufstellen finden (ohne extern-Zeile)
               calls = []
               for line in tl.split('\n'):
                   if 'get_panel' in line and 'extern' not in line and 'struct drm_panel *get_panel' not in line:
@@ -153,12 +152,10 @@ jobs:
                       if m:
                           calls.append(m.group(1).strip())
               print(f'get_panel Aufrufe gefunden: {calls}')
-              # Signatur bestimmen
               if any(c == '' or c == 'void' for c in calls):
                   sig = 'void'
                   body = 'return NULL;'
               elif calls:
-                  # 1 Argument, meist Display-ID = u32
                   sig = 'u32 display_id'
                   body = '(void)display_id; return NULL;'
               else:
@@ -183,7 +180,15 @@ jobs:
                   lines_l.insert(li+1, stub)
                   print('Fixed get_panel DEFINE eingefügt')
               lpm.write_text('\n'.join(lines_l))
-          print('Fixes fertig - get_panel mit richtiger Signatur')
+          # FIX Log26: module-lto.lds ALIGN_CFI -> ALIGN(8), sonst versteht ld.lld das nicht
+          lds = pathlib.Path('scripts/module-lto.lds')
+          if lds.exists():
+              tl = lds.read_text()
+              if 'ALIGN_CFI' in tl:
+                  tl = tl.replace('ALIGN_CFI', 'ALIGN(8)')
+                  lds.write_text(tl)
+                  print('Fixed module-lto.lds ALIGN_CFI -> ALIGN(8)')
+          print('Fixes fertig - CFI + module-lto + get_panel')
           PY
 
       - name: Build - Clang 14 - NetHunter + Matroschka + AWUS - FIXED
@@ -205,7 +210,7 @@ jobs:
           export LLVM_IAS=1
           export KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=strict-prototypes -Wno-strict-prototypes"
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=strict-prototypes -Wno-strict-prototypes" xiaomi_stock_defconfig
-          ./scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_KSU_KPROBE_HOOKS -e CONFIG_KPROBES -e CONFIG_KPROBE_EVENTS -e CONFIG_USB_CONFIGFS -e CONFIG_USB_GADGET -e CONFIG_USB_CONFIGFS_F_HID -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE -e CONFIG_USB_CONFIGFS_F_RNDIS -e CONFIG_USB_CONFIGFS_F_ACM -e CONFIG_USB_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_NET_DRIVERS -e CONFIG_USB_USBNET -e CONFIG_USB_NET_CDCETHER -e CONFIG_USB_NET_RNDIS_HOST -e CONFIG_USB_RTL8152 -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_MAC80211_MESH -e CONFIG_RFKILL -e CONFIG_PACKET -e CONFIG_TUN -e CONFIG_WIREGUARD -e CONFIG_NETFILTER -e CONFIG_BRIDGE -e CONFIG_VETH -e CONFIG_IPV6 -e CONFIG_IP_NF_IPTABLES -e CONFIG_NF_NAT -e CONFIG_MODULES -e CONFIG_MODULE_UNLOAD -e CONFIG_WLAN -e CONFIG_CFG80211_WEXT -e CONFIG_INTERCONNECT -e CONFIG_INTERCONNECT_QCOM -e CONFIG_INTERCONNECT_QCOM_RPMH -e CONFIG_INTERCONNECT_QCOM_SHIMA -e CONFIG_LEDS_QTI_FLASH -e CONFIG_LEDS_QPNP_FLASH -e CONFIG_QTI_FLASH_LED -d CONFIG_ZRAM -d CONFIG_MSM_PERFORMANCE -d CONFIG_QCOM_CORE_CTL -d CONFIG_ICNSS2 -d CONFIG_ICNSS -d CONFIG_SCHEDSTATS -d CONFIG_DEBUG_INFO -d CONFIG_DEBUG_INFO_BTF -d CONFIG_DYNAMIC_DEBUG -d CONFIG_DYNAMIC_DEBUG_CORE
+          ./scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_KSU_KPROBE_HOOKS -e CONFIG_KPROBES -e CONFIG_KPROBE_EVENTS -e CONFIG_USB_CONFIGFS -e CONFIG_USB_GADGET -e CONFIG_USB_CONFIGFS_F_HID -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE -e CONFIG_USB_CONFIGFS_F_RNDIS -e CONFIG_USB_CONFIGFS_F_ACM -e CONFIG_USB_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_NET_DRIVERS -e CONFIG_USB_USBNET -e CONFIG_USB_NET_CDCETHER -e CONFIG_USB_NET_RNDIS_HOST -e CONFIG_USB_RTL8152 -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_MAC80211_MESH -e CONFIG_RFKILL -e CONFIG_PACKET -e CONFIG_TUN -e CONFIG_WIREGUARD -e CONFIG_NETFILTER -e CONFIG_BRIDGE -e CONFIG_VETH -e CONFIG_IPV6 -e CONFIG_IP_NF_IPTABLES -e CONFIG_NF_NAT -e CONFIG_MODULES -e CONFIG_MODULE_UNLOAD -e CONFIG_WLAN -e CONFIG_CFG80211_WEXT -e CONFIG_INTERCONNECT -e CONFIG_INTERCONNECT_QCOM -e CONFIG_INTERCONNECT_QCOM_RPMH -e CONFIG_INTERCONNECT_QCOM_SHIMA -e CONFIG_LEDS_QTI_FLASH -e CONFIG_LEDS_QPNP_FLASH -e CONFIG_QTI_FLASH_LED -d CONFIG_ZRAM -d CONFIG_MSM_PERFORMANCE -d CONFIG_QCOM_CORE_CTL -d CONFIG_ICNSS2 -d CONFIG_ICNSS -d CONFIG_SCHEDSTATS -d CONFIG_DEBUG_INFO -d CONFIG_DEBUG_INFO_BTF -d CONFIG_DYNAMIC_DEBUG -d CONFIG_DYNAMIC_DEBUG_CORE -d CONFIG_CFI_CLANG -d CONFIG_CFI -d CONFIG_CFI_PERMISSIVE -d CONFIG_SHADOW_CALL_STACK -d CONFIG_CFI_CLANG_SHADOW
           yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=strict-prototypes -Wno-strict-prototypes" olddefconfig
           make -j$(nproc) O=out ARCH=arm64 Image modules CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=strict-prototypes -Wno-strict-prototypes"
           ls -lh out/arch/arm64/boot/Image || true
