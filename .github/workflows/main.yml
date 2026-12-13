@@ -68,11 +68,11 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix Kernel Sources
+      - name: Fix Kernel Sources - FIXED mq-deadline 3 args
         run: |
           cd kernel_src
           python3 << 'PY'
-          import pathlib
+          import pathlib, re
           p = pathlib.Path('include/linux/usb.h')
           lines = p.read_text().splitlines()
           idx = next((i for i, l in enumerate(lines) if 'iso_frame_desc[]' in l), None)
@@ -96,7 +96,14 @@ jobs:
               parts.insert(last_inc+1, 'static DECLARE_RWSEM(shrinker_rwsem);')
               t3 = '\n'.join(parts)
           p3.write_text(t3)
-          print('Fixes fertig')
+          # FIX Log 18: mq-deadline braucht 3 Argumente, Scarlet ruft nur 2
+          for fp in pathlib.Path('block').glob('*.c'):
+              t = fp.read_text()
+              nt = re.sub(r'blk_mq_sched_try_insert_merge\(([^,\)]+),\s*([^,\)]+)\)', r'blk_mq_sched_try_insert_merge(\1, \2, false)', t)
+              if nt != t:
+                  fp.write_text(nt)
+                  print(f'Fixed {fp}')
+          print('Fixes fertig - mq-deadline')
           PY
 
       - name: Build - Clang 14 - NetHunter + Matroschka + AWUS - FIXED
