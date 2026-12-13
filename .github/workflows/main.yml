@@ -214,7 +214,7 @@ jobs:
           ls -lh out/arch/arm64/boot/Image || true
           echo "Build ohne dtbs fertig - dtbo kommt aus Stock"
 
-      - name: Build RTL8812AU - AWUS036ACH - FIXED 88XXau.ko Name
+      - name: Build RTL8812AU - AWUS036ACH - FIXED 88XXau.ko + STRIP 356M -> 3M
         run: |
           git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git rtl8812au
           cd rtl8812au
@@ -224,10 +224,15 @@ jobs:
           sed -i 's/-Werror=unknown-warning-option//g' Makefile
           echo 'EXTRA_CFLAGS += -Wno-unknown-warning-option -Wno-error -Wno-error=incompatible-pointer-types -Wno-incompatible-pointer-types' >> Makefile
           make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KSRC=$GITHUB_WORKSPACE/kernel_src/out CONFIG_RTW_DEBUG=n || true
+          echo "--- VOR STRIP ---"
           ls -lh *.ko || echo "KEIN .ko gefunden"
-          find . -name "*.ko" -exec cp {} $GITHUB_WORKSPACE/8812au.ko \;
-          cp 88XXau.ko $GITHUB_WORKSPACE/88XXau.ko || true
-          ls -lh $GITHUB_WORKSPACE/*.ko || echo "8812au.ko FEHLT"
+          echo "--- STRIP ---"
+          $GITHUB_WORKSPACE/clang/bin/llvm-strip --strip-debug 88XXau.ko || aarch64-linux-gnu-strip --strip-debug 88XXau.ko || llvm-strip --strip-debug 88XXau.ko || true
+          echo "--- NACH STRIP ---"
+          ls -lh 88XXau.ko
+          cp 88XXau.ko $GITHUB_WORKSPACE/88XXau.ko
+          cp 88XXau.ko $GITHUB_WORKSPACE/8812au.ko
+          ls -lh $GITHUB_WORKSPACE/*.ko
 
       - name: Repack Boot - echte boot.img - FIXED falls kein Stock
         continue-on-error: true
@@ -253,7 +258,7 @@ jobs:
             cp stock/vendor_boot.img repack/vendor_boot.img || true
           fi
 
-      - name: Package ZIP - REDWOOD ONLY - eigene anykernel.sh
+      - name: Package ZIP - REDWOOD ONLY - eigene anykernel.sh - STRIP ALL
         run: |
           if [ -f repack/monster-boot.img ]; then cp repack/monster-boot.img anykernel/boot.img; fi
           if [ -f repack/vendor_boot.img ]; then cp repack/vendor_boot.img anykernel/vendor_boot.img; fi
@@ -263,7 +268,10 @@ jobs:
           find kernel_src/out -name "*.ko" -exec cp {} anykernel/modules/ \; || true
           cp 8812au.ko anykernel/modules/8812au.ko || true
           cp 88XXau.ko anykernel/modules/88XXau.ko || true
+          echo "--- STRIP ALLE MODULE ---"
+          $GITHUB_WORKSPACE/clang/bin/llvm-strip --strip-debug anykernel/modules/*.ko || aarch64-linux-gnu-strip --strip-debug anykernel/modules/*.ko || true
           ls -lh anykernel/modules/ | grep -E "8812|88XX" || echo "ALFA .ko FEHLT in modules/"
+          du -sh anykernel/modules/
           cat > anykernel/anykernel.sh << 'AK3EOF'
           # AnyKernel3 - Monster Redwood - LOS20 - A13
           properties() { '
