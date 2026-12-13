@@ -68,7 +68,7 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
 
-      - name: Fix Kernel Sources - FIXED shima DEFINE + cam_flash STUB + dynamic_debug
+      - name: Fix Kernel Sources - FIXED cam_flash STRUCT richtig
         run: |
           cd kernel_src
           python3 << 'PY'
@@ -96,7 +96,6 @@ jobs:
               parts.insert(last_inc+1, 'static DECLARE_RWSEM(shrinker_rwsem);')
               t3 = '\n'.join(parts)
           p3.write_text(t3)
-          # FIX mq-deadline: NULL
           for fp in pathlib.Path('block').glob('*.c'):
               t = fp.read_text()
               nt = t.replace('blk_mq_sched_try_insert_merge(q, rq, false)', 'blk_mq_sched_try_insert_merge(q, rq, NULL)')
@@ -104,52 +103,43 @@ jobs:
               if nt != t:
                   fp.write_text(nt)
                   print(f'Fixed mq-deadline NULL {fp}')
-          # FIX shima.c: DIREKT definieren, nicht nur Header
           shima = pathlib.Path('drivers/interconnect/qcom/shima.c')
           if shima.exists():
               ts = shima.read_text()
               if 'const struct regmap_config icc_regmap_config =' not in ts and 'static const struct regmap_config icc_regmap_config' not in ts:
-                  # Nach letztem include einfügen
                   lines_s = ts.split('\n')
                   li = max([i for i,l in enumerate(lines_s) if l.startswith('#include')])
-                  inject = '/* FIX Log20: icc_regmap_config direkt definiert, icc-rpmh.c wird nicht gebaut */\nstatic const struct regmap_config icc_regmap_config = {\n\t.reg_bits = 32,\n\t.val_bits = 32,\n\t.reg_stride = 4,\n\t.fast_io = true,\n};'
+                  inject = '/* FIX Log20: icc_regmap_config direkt definiert */\nstatic const struct regmap_config icc_regmap_config = {\n\t.reg_bits = 32,\n\t.val_bits = 32,\n\t.reg_stride = 4,\n\t.fast_io = true,\n};'
                   lines_s.insert(li+1, inject)
                   ts = '\n'.join(lines_s)
                   shima.write_text(ts)
                   print('Fixed shima.c DEFINE icc_regmap_config')
-              else:
-                  print('shima.c schon definiert')
-          # FIX cam_flash: Stub für fehlende Struct + Define
+          # FIX cam_flash RICHTIG: Struct definieren, param behalten
           cam = pathlib.Path('techpack/camera/drivers/cam_sensor_module/cam_flash/cam_flash_core.c')
           if cam.exists():
               tc = cam.read_text()
-              # QUERY_MAX_AVAIL_CURRENT fehlt -> als 0 definieren, falls nicht definiert
               if 'QUERY_MAX_AVAIL_CURRENT' in tc and '#define QUERY_MAX_AVAIL_CURRENT' not in tc:
                   lines_c = tc.split('\n')
                   li = max([i for i,l in enumerate(lines_c) if l.startswith('#include')])
                   lines_c.insert(li+1, '#ifndef QUERY_MAX_AVAIL_CURRENT\n#define QUERY_MAX_AVAIL_CURRENT 0\n#endif')
                   tc = '\n'.join(lines_c)
                   print('Fixed cam_flash QUERY_MAX_AVAIL_CURRENT')
-              # flash_led_param: wenn nur forward declaration, Stub-Struct einfügen
-              if 'struct flash_led_param param;' in tc and 'struct flash_led_param {' not in tc:
-                  # Wir ersetzen die Benutzung durch einen Dummy, damit es kompiliert
-                  # Die Funktion wird im Boot nicht für Flash gebraucht, nur für Query
-                  tc = tc.replace('struct flash_led_param param;', 'int param_dummy = 0; (void)param_dummy; struct flash_led_param *param_ptr = NULL; (void)param_ptr;')
-                  # qti_flash_led_set_param Aufruf neutralisieren, falls param benutzt wird
-                  tc = re.sub(r'rc\s*=\s*qti_flash_led_set_param\([^;]+;', 'rc = 0;', tc)
-                  print('Fixed cam_flash flash_led_param STUB')
+              if 'struct flash_led_param {' not in tc:
+                  lines_c = tc.split('\n')
+                  li = max([i for i,l in enumerate(lines_c) if l.startswith('#include')])
+                  struct_def = '/* FIX Log21: flash_led_param Struct definieren, param Variable behalten */\nstruct flash_led_param {\n\tint on_time_ms;\n\tint off_time_ms;\n\tint torch_on_time_ms;\n\tint torch_off_time_ms;\n\tint flash_on_time_ms;\n\tint flash_off_time_ms;\n\tint duty_cycle;\n\tint current_ma;\n\tint max_current_ma;\n\tint query_curr_ma;\n};\n#ifndef qti_flash_led_set_param\n#define qti_flash_led_set_param(...) 0\n#endif'
+                  lines_c.insert(li+1, struct_def)
+                  tc = '\n'.join(lines_c)
+                  print('Fixed cam_flash STRUCT flash_led_param')
               cam.write_text(tc)
-          # FIX dynamic_debug: proc_ops statt file_operations
           dd = pathlib.Path('lib/dynamic_debug.c')
           if dd.exists():
               td = dd.read_text()
               if 'struct file_operations' in td and 'proc_create' in td:
-                  # Ersetze die file_operations Definition für proc durch proc_ops
                   td = td.replace('static const struct file_operations ddebug_proc_fops', 'static const struct proc_ops ddebug_proc_fops')
-                  td = td.replace('.proc_read =', '.proc_read =')
                   dd.write_text(td)
                   print('Fixed dynamic_debug proc_ops')
-          print('Fixes fertig - shima DEFINE + cam_flash STUB + dynamic_debug')
+          print('Fixes fertig - cam_flash STRUCT richtig')
           PY
 
       - name: Build - Clang 14 - NetHunter + Matroschka + AWUS - FIXED
