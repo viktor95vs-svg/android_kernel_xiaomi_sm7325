@@ -222,7 +222,8 @@ jobs:
           sed -i 's/-Wno-stringop-overread//g' Makefile
           sed -i 's/-Wno-stringop-overflow//g' Makefile
           sed -i 's/-Werror=unknown-warning-option//g' Makefile
-          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KSRC=$GITHUB_WORKSPACE/kernel_src/out EXTRA_CFLAGS="-Wno-unknown-warning-option -Wno-error" CONFIG_RTW_DEBUG=n || true
+          echo 'EXTRA_CFLAGS += -Wno-unknown-warning-option -Wno-error' >> Makefile
+          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KSRC=$GITHUB_WORKSPACE/kernel_src/out CONFIG_RTW_DEBUG=n || true
           find . -name "8812au.ko" -exec cp {} $GITHUB_WORKSPACE/8812au.ko \;
           ls -lh $GITHUB_WORKSPACE/8812au.ko || echo "8812au.ko FEHLT"
 
