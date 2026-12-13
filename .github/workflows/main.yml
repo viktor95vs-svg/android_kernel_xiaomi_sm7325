@@ -7,25 +7,25 @@ jobs:
   build-kernel:
     runs-on: ubuntu-22.04
     steps:
-      - name: Install deps
+            - name: Install deps
         run: |
           sudo apt-get update -y
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu curl flex git libssl-dev libelf-dev libncurses-dev unzip zip zstd python3 wget
 
-      - name: Clone Scarlet 5.4 - A13 Base
+            - name: Clone Scarlet 5.4 - A13 Base
         run: |
           git clone --depth=1 https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel_src
           cd kernel_src
           git log --oneline -3
 
-      - name: Add KSU-Next - No SUSFS - LEGACY for 5.4 qgki
+            - name: Add KSU-Next - No SUSFS - LEGACY for 5.4 qgki
         run: |
           cd kernel_src
           curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
           echo "KSU-Next Legacy drin"
           ls -d drivers/kernelsu || ls -d KernelSU || echo "KSU Ordner Check"
 
-      - name: Download Clang 14 - r450784d - FIXED Mirror
+            - name: Download Clang 14 - r450784d - FIXED Mirror
         run: |
           rm -rf clang
           echo "Versuch 1: crDroid Mirror Clang 14"
@@ -45,7 +45,7 @@ jobs:
           ./clang/bin/clang --version
           ls clang/bin/ | head -20
 
-      - name: Download Stock Images - V14.0.2.0.TMSMIXM - DEINE VERSION
+            - name: Download Stock Images - V14.0.2.0.TMSMIXM - DEINE VERSION
         continue-on-error: true
         run: |
           mkdir -p stock
@@ -63,12 +63,12 @@ jobs:
           set -e
           echo "Stock-Step fertig"
 
-      - name: Clone AnyKernel3
+            - name: Clone AnyKernel3
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
-          sed -i 's/do.devicecheck=.*/do.devicecheck=0/' anykernel/anykernel.sh || true
+          ls anykernel/
 
-      - name: Fix Kernel Sources - FIXED CFI aus + module-lto.lds ALIGN_CFI + get_panel
+            - name: Fix Kernel Sources - FIXED CFI aus + module-lto.lds ALIGN_CFI + get_panel
         run: |
           cd kernel_src
           python3 << 'PY'
@@ -189,7 +189,7 @@ jobs:
           print('Fixes fertig - CFI + module-lto + get_panel')
           PY
 
-      - name: Build - Clang 14 - NetHunter + Matroschka + AWUS - FIXED
+            - name: Build - Clang 14 - NetHunter + Matroschka + AWUS - FIXED
         run: |
           cd kernel_src
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
@@ -214,20 +214,19 @@ jobs:
           ls -lh out/arch/arm64/boot/Image || true
           echo "Build ohne dtbs fertig - dtbo kommt aus Stock"
 
-      - name: Build RTL8812AU - AWUS036ACH - FIXED Clang Flag
+            - name: Build RTL8812AU - AWUS036ACH - FIXED Clang Flag
         run: |
           git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git rtl8812au
           cd rtl8812au
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
           sed -i 's/-Wno-stringop-overread//g' Makefile
           sed -i 's/-Wno-stringop-overflow//g' Makefile
-          sed -i 's/-Werror//g' Makefile
-          sed -i 's/CONFIG_RTW_DEBUG.*/CONFIG_RTW_DEBUG = n/' Makefile || true
-          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KSRC=$GITHUB_WORKSPACE/kernel_src/out EXTRA_CFLAGS="-Wno-unknown-warning-option -Wno-error -Wno-error=implicit-function-declaration" || true
+          sed -i 's/-Werror=unknown-warning-option//g' Makefile
+          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KSRC=$GITHUB_WORKSPACE/kernel_src/out EXTRA_CFLAGS="-Wno-unknown-warning-option -Wno-error" CONFIG_RTW_DEBUG=n || true
           find . -name "8812au.ko" -exec cp {} $GITHUB_WORKSPACE/8812au.ko \;
           ls -lh $GITHUB_WORKSPACE/8812au.ko || echo "8812au.ko FEHLT"
 
-      - name: Repack Boot - echte boot.img - FIXED falls kein Stock
+            - name: Repack Boot - echte boot.img - FIXED falls kein Stock
         continue-on-error: true
         run: |
           mkdir -p repack
@@ -251,7 +250,7 @@ jobs:
             cp stock/vendor_boot.img repack/vendor_boot.img || true
           fi
 
-      - name: Package ZIP - FIXED AnyKernel3 redwood A/B
+            - name: Package ZIP - REDWOOD ONLY - eigene anykernel.sh
         run: |
           if [ -f repack/monster-boot.img ]; then cp repack/monster-boot.img anykernel/boot.img; fi
           if [ -f repack/vendor_boot.img ]; then cp repack/vendor_boot.img anykernel/vendor_boot.img; fi
@@ -261,16 +260,28 @@ jobs:
           find kernel_src/out -name "*.ko" -exec cp {} anykernel/modules/ \; || true
           cp 8812au.ko anykernel/modules/8812au.ko || true
           ls -lh anykernel/modules/ || true
-          cd anykernel
-          sed -i 's|^block=.*|block=auto|' anykernel.sh
-          sed -i 's|^is_slot_device=.*|is_slot_device=1|' anykernel.sh
-          sed -i 's|^do.devicecheck=.*|do.devicecheck=0|' anykernel.sh
-          sed -i 's|^do.modules=.*|do.modules=1|' anykernel.sh
-          sed -i 's|^do.cleanup=.*|do.cleanup=1|' anykernel.sh
-          sed -i 's|^do.dtb=.*|do.dtb=1|' anykernel.sh
-          sed -i 's|^do.dtbo=.*|do.dtbo=1|' anykernel.sh
-          cat >> anykernel.sh << 'EOF'
-          # Monster FIX: vendor_boot + dtbo auf aktiven Slot flashen
+          # REDWOOD ONLY: alte Beispiel-anykernel.sh weg, eigene schreiben
+          cat > anykernel/anykernel.sh << 'AK3EOF'
+          # AnyKernel3 - Monster Redwood - LOS20 - A13
+          properties() { '
+          kernel.string=Monster Redwood by MonsterBuilder
+          do.devicecheck=0
+          do.modules=1
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          '; }
+
+          block=auto;
+          is_slot_device=1;
+          ramdisk_compression=auto;
+          patch_vbmeta_flag=auto;
+
+          . tools/ak3-core.sh;
+
+          dump_boot;
+          write_boot;
+
           if [ -f $HOME/vendor_boot.img ]; then
             ui_print "Flashing vendor_boot.img..."
             dd if=$HOME/vendor_boot.img of=/dev/block/by-name/vendor_boot$slot 2>/dev/null || dd if=$HOME/vendor_boot.img of=$block/vendor_boot$slot
@@ -280,15 +291,15 @@ jobs:
             dd if=$HOME/dtbo.img of=/dev/block/by-name/dtbo$slot 2>/dev/null || dd if=$HOME/dtbo.img of=$block/dtbo$slot
           fi
           ui_print "Monster Redwood: NetHunter + AWUS036ACH + Matroschka ready"
-          EOF
-          echo "--- anykernel.sh Check ---"
-          grep -E "^(block=|is_slot_device=|do.devicecheck=|do.modules=|do.cleanup=|do.dtb=|do.dtbo=)" anykernel.sh
-          cd ..
+          AK3EOF
+          echo "--- REDWOOD anykernel.sh Check ---"
+          cat anykernel/anykernel.sh
+          grep -i "maguro\|toro\|tuna\|omap" anykernel/anykernel.sh && echo "FEHLER: Altes Beispiel noch drin!" || echo "OK: Kein maguro/omap mehr drin - nur Redwood"
           cd anykernel
           zip -r9 ../Monster-redwood-A13-LOS20-FIXED.zip . -x ".git*" "README.md"
           ls -lh ../Monster-redwood-A13-LOS20-FIXED.zip
 
-      - name: Upload ZIP
+            - name: Upload ZIP
         uses: actions/upload-artifact@v4
         with:
           name: Monster-redwood-A13-LOS20-FIXED
