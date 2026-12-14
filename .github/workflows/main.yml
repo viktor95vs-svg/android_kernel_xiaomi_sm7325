@@ -1,19 +1,16 @@
 name: Scarlet-Redwood-RTL8812AU
-
 on:
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Install deps
         run: |
           sudo apt update
-          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3
+          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip
 
       - name: Clone Scarlet
         run: |
@@ -25,23 +22,16 @@ jobs:
       - name: Add RTL8812AU driver
         run: |
           cd kernel
-          git clone --depth 1 https://github.com/morrownr/8812au-20210629.git drivers/net/wireless/rtl8812au
-          # In Kconfig / Makefile einhängen
-          echo 'source "drivers/net/wireless/rtl8812au/Kconfig"' >> drivers/net/wireless/Kconfig
-          echo 'obj-$(CONFIG_RTL8812AU) += rtl8812au/' >> drivers/net/wireless/Makefile
+          git clone --depth 1 https://github.com/aircrack-ng/rtl8812au.git drivers/net/wireless/rtl8812au
+          ls drivers/net/wireless/rtl8812au | head -20
 
       - name: Defconfig Redwood QGKI
         run: |
           cd kernel
           export ARCH=arm64
-          export SUBARCH=arm64
-          # QGKI Base + Redwood Overlay - genau wie im Changelog
           make O=out xiaomi-qgki_defconfig
           cat arch/arm64/configs/redwood.config >> out/.config
-          # Alfa an
           echo 'CONFIG_RTL8812AU=m' >> out/.config
-          echo 'CONFIG_CFG80211=m' >> out/.config
-          echo 'CONFIG_MAC80211=m' >> out/.config
           make O=out olddefconfig
           grep RTL8812AU out/.config || echo "RTL8812AU NICHT GEFUNDEN"
 
@@ -49,26 +39,30 @@ jobs:
         run: |
           cd kernel
           export ARCH=arm64
-          export SUBARCH=arm64
-          export KBUILD_BUILD_USER=Scarlet
-          # Neutron Clang 24 wie im Changelog
           mkdir -p clang
           curl -L -o clang.tar.gz https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/10032024/neutron-clang-10032024.tar.gz
           tar -xf clang.tar.gz -C clang
           export PATH=$PWD/clang/bin:$PATH
           make O=out -j$(nproc) CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump Image.gz-dtb
           ls -lh out/arch/arm64/boot/Image.gz-dtb
-          find out -name "8812au.ko" -o -name "rtl8812au.ko" | head
+
+      - name: Build RTL8812AU module
+        run: |
+          cd kernel
+          export ARCH=arm64
+          export PATH=$PWD/clang/bin:$PATH
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export KVER=$(make O=out -s kernelrelease)
+          echo "KVER=$KVER"
+          make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD/out modules || echo "Externer Build fehlgeschlagen, versuche in-tree"
+          find . -name "8812au.ko" | head
 
       - name: Package AnyKernel3 Redwood only
         run: |
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git anykernel
           cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
-          # Alfa Modul mit rein
-          find kernel/out -name "*.ko" -exec cp {} anykernel/ \; || true
+          find kernel -name "8812au.ko" -exec cp {} anykernel/ \; || true
           cd anykernel
-          # Tuna-Kram komplett raus - nur Redwood
-          rm -f README.md
           cat > anykernel.sh <<'EOF'
           # AnyKernel3 - Scarlet Redwood only
           properties() { '
@@ -86,7 +80,6 @@ jobs:
           dump_boot;
           write_boot;
           EOF
-          cat anykernel.sh
           zip -r9 ../Scarlet-Redwood-RTL8812AU.zip . -x ".git*"
           cd ..
           ls -lh Scarlet-Redwood-RTL8812AU.zip
