@@ -26,9 +26,14 @@ jobs:
           cd clang-tool
           curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
           bash antman -S
-          CLANG_BIN=$(find $HOME -name clang -type f -path "*bin/clang" | head -1)
+          bash antman --patch=glibc
+          ls -R | head -n 100
+          CLANG_BIN=$(find $PWD -name clang -type f -path "*bin/clang" | head -1)
           echo "CLANG_BIN=$CLANG_BIN"
+          echo "CLANG_DIR=$(dirname $CLANG_BIN)" >> $GITHUB_ENV
+          echo "$(dirname $CLANG_BIN)" >> $GITHUB_PATH
           $CLANG_BIN --version
+          ld.lld --version || $(dirname $CLANG_BIN)/ld.lld --version
 
       - name: Add RTL8812AU driver
         run: |
@@ -42,8 +47,7 @@ jobs:
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
-          CLANG_BIN=$(find $HOME -name clang -type f -path "*bin/clang" | head -1)
-          export PATH=$(dirname $CLANG_BIN):$PATH
+          export PATH=$CLANG_DIR:$PATH
           clang --version
           ls arch/arm64/configs/ | grep xiaomi || true
           make O=out xiaomi_stock_defconfig
@@ -57,8 +61,7 @@ jobs:
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
-          CLANG_BIN=$(find $HOME -name clang -type f -path "*bin/clang" | head -1)
-          export PATH=$(dirname $CLANG_BIN):$PATH
+          export PATH=$CLANG_DIR:$PATH
           make O=out -j$(nproc) CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump Image.gz-dtb
           ls -lh out/arch/arm64/boot/Image.gz-dtb
 
@@ -68,8 +71,7 @@ jobs:
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
-          CLANG_BIN=$(find $HOME -name clang -type f -path "*bin/clang" | head -1)
-          export PATH=$(dirname $CLANG_BIN):$PATH
+          export PATH=$CLANG_DIR:$PATH
           export KVER=$(make O=out -s kernelrelease)
           echo "KVER=$KVER"
           make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD/out modules || echo "Externer Build fehlgeschlagen"
@@ -131,7 +133,6 @@ jobs:
           flash_boot;
           ## end vendor_boot install
           EOF
-          cat anykernel.sh
           zip -r9 ../Scarlet-Redwood-RTL8812AU.zip . -x ".git*"
           cd ..
           ls -lh Scarlet-Redwood-RTL8812AU.zip
