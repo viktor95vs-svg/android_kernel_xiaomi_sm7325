@@ -258,7 +258,7 @@ jobs:
             cp stock/vendor_boot.img repack/vendor_boot.img || true
           fi
 
-      - name: Package ZIP - REDWOOD ONLY - BYPASS AK3 Unable to determine partition
+      - name: Package ZIP - REDWOOD ONLY - BYPASS AK3 + CLEAN Tuna Beispiel
         run: |
           if [ -f repack/monster-boot.img ]; then cp repack/monster-boot.img anykernel/boot.img; fi
           if [ -f repack/vendor_boot.img ]; then cp repack/vendor_boot.img anykernel/vendor_boot.img; fi
@@ -272,8 +272,14 @@ jobs:
           $GITHUB_WORKSPACE/clang/bin/llvm-strip --strip-debug anykernel/modules/*.ko || aarch64-linux-gnu-strip --strip-debug anykernel/modules/*.ko || true
           ls -lh anykernel/modules/ | grep -E "8812|88XX" || echo "ALFA .ko FEHLT in modules/"
           du -sh anykernel/modules/
+          echo "--- CLEAN: Tuna / Beispiel Dateien loeschen ---"
+          rm -f anykernel/KernelSU.sh anykernel/*.sh.bak anykernel/README.md
+          rm -rf anykernel/.git
+          ls -R anykernel | head -n 100
+          echo "--- CHECK: Kein tuna mehr in ganzer ZIP? ---"
+          grep -r -i "tuna\|maguro\|omap_hsmmc" anykernel/ && echo "FEHLER: Tuna noch drin!" || echo "OK: Kein Tuna mehr in ZIP"
           cat > anykernel/anykernel.sh << 'AK3EOF'
-          # AnyKernel3 - Monster Redwood - LOS20 - A13 - BYPASS Unable to determine partition
+          # AnyKernel3 - Monster Redwood - LOS20 - A13 - BYPASS Unable to determine partition - CLEAN
           properties() { '
           kernel.string=Monster Redwood by MonsterBuilder
           do.devicecheck=0
@@ -291,11 +297,7 @@ jobs:
           . tools/ak3-core.sh;
 
           # --- BYPASS: AK3 dump_boot/write_boot komplett ueberschreiben ---
-          # AK3 bricht sonst mit "Unable to determine partition" ab, bevor unser Code laeuft
-          # Wir suchen die Partition selbst und flashen per magiskboot + dd
-
           find_boot() {
-            # Slot aus OrangeFox / getprop lesen
             SLOT=""
             if [ -f /proc/cmdline ]; then
               SLOT=$(grep -o "androidboot.slot_suffix=[^ ]*" /proc/cmdline | cut -d= -f2)
@@ -306,9 +308,7 @@ jobs:
             if [ -z "$SLOT" ]; then
               SLOT="_a"
             fi
-            echo "Slot erkannt: $SLOT" >> /tmp/monster.log
             ui_print "Slot erkannt: $SLOT";
-            # Alle moeglichen Pfade durchprobieren
             for CAND in \
               "/dev/block/bootdevice/by-name/boot$SLOT" \
               "/dev/block/by-name/boot$SLOT" \
@@ -324,7 +324,6 @@ jobs:
                 return 0
               fi
             done
-            # Wildcard als letzter Versuch
             for F in /dev/block/platform/*/by-name/boot$SLOT /dev/block/platform/*/by-name/boot_a; do
               if [ -e "$F" ]; then
                 echo "$F"
@@ -340,74 +339,9 @@ jobs:
             BOOT_PART=$(find_boot);
             if [ -z "$BOOT_PART" ]; then
               ui_print "FEHLER: Keine boot Partition gefunden!";
-              ui_print "Suche in /dev/block:";
               ls /dev/block/bootdevice/by-name/ 2>/dev/null || ui_print "bootdevice/by-name fehlt";
               ls /dev/block/by-name/ 2>/dev/null || ui_print "by-name fehlt";
               ls /dev/block/platform/*/by-name/ 2>/dev/null | head -n 50;
               abort "Keine boot Partition gefunden - Abbruch, nichts geflasht";
             fi
-            ui_print "Gefunden: $BOOT_PART";
-            BOOT_PART_FILE="$BOOT_PART";
-            # AK3 Variablen setzen, damit write_boot weiss was zu tun ist
-            block="$BOOT_PART";
-            # boot.img aus ZIP oder aus Partition dumpen
-            if [ -f $HOME/boot.img ]; then
-              ui_print "Benutze boot.img aus ZIP...";
-              cp $HOME/boot.img /tmp/boot.img;
-            else
-              ui_print "Dumpe $BOOT_PART nach /tmp/boot.img...";
-              dd if=$BOOT_PART of=/tmp/boot.img;
-            fi
-            # Mit magiskboot entpacken, Kernel tauschen, repacken
-            cd /tmp;
-            $BIN/magiskboot unpack boot.img || $HOME/tools/magiskboot unpack boot.img || /tmp/magiskboot unpack boot.img || true;
-            cp $HOME/Image kernel 2>/dev/null || cp $HOME/Image /tmp/kernel;
-            $BIN/magiskboot repack boot.img new-boot.img || $HOME/tools/magiskboot repack boot.img new-boot.img || true;
-            if [ -f new-boot.img ]; then
-              cp new-boot.img /tmp/new-boot.img;
-              ui_print "Repack OK: new-boot.img erstellt";
-            else
-              ui_print "Repack failed, benutze Original boot.img";
-              cp boot.img new-boot.img;
-            fi
-            cd $HOME;
-          }
-
-          write_boot() {
-            ui_print "Flashe new-boot.img nach $BOOT_PART_FILE...";
-            dd if=/tmp/new-boot.img of=$BOOT_PART_FILE;
-            ui_print "Boot geflasht!";
-          }
-
-          dump_boot;
-          write_boot;
-
-          # vendor_boot + dtbo ueber gleichen Basis-Pfad wie boot
-          BASE=$(dirname $BOOT_PART_FILE);
-          if [ -f $HOME/vendor_boot.img ]; then
-            SLOT2=$(echo $BOOT_PART_FILE | grep -o "_[ab]$" || echo "_a");
-            ui_print "Flashing vendor_boot.img to $BASE/vendor_boot$SLOT2...";
-            dd if=$HOME/vendor_boot.img of=$BASE/vendor_boot$SLOT2 || ui_print "vendor_boot flash fehlgeschlagen, weiter";
-          fi
-          if [ -f $HOME/dtbo.img ]; then
-            SLOT2=$(echo $BOOT_PART_FILE | grep -o "_[ab]$" || echo "_a");
-            ui_print "Flashing dtbo.img to $BASE/dtbo$SLOT2...";
-            dd if=$HOME/dtbo.img of=$BASE/dtbo$SLOT2 || ui_print "dtbo flash fehlgeschlagen, weiter";
-          fi
-          ui_print "Monster Redwood: NetHunter + AWUS036ACH + Matroschka ready";
-          ui_print "Monster BYPASS: Fertig - kein Unable to determine mehr";
-          AK3EOF
-          echo "--- REDWOOD anykernel.sh Check ---"
-          cat anykernel/anykernel.sh
-          grep -i "maguro\|toro\|tuna\|omap" anykernel/anykernel.sh && echo "FEHLER: Altes Beispiel noch drin!" || echo "OK: Kein maguro/omap mehr drin - nur Redwood"
-          grep "BYPASS" anykernel/anykernel.sh && echo "OK: BYPASS drin" || echo "FEHLER: BYPASS fehlt!"
-          grep "find_boot" anykernel/anykernel.sh && echo "OK: find_boot drin" || echo "FEHLER: find_boot fehlt!"
-          cd anykernel
-          zip -r9 ../Monster-redwood-A13-LOS20-FIXED.zip . -x ".git*" "README.md"
-          ls -lh ../Monster-redwood-A13-LOS20-FIXED.zip
-
-      - name: Upload ZIP
-        uses: actions/upload-artifact@v4
-        with:
-          name: Monster-redwood-A13-LOS20-FIXED
-          path: Monster-redwood-A13-LOS20-FIXED.zip
+            ui_print "Gef
