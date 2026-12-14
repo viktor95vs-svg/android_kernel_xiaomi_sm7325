@@ -17,6 +17,7 @@ jobs:
 
       - name: Clone Scarlet
         run: |
+          rm -rf kernel
           git clone --depth 1 --branch main https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel
           cd kernel
           git log --oneline -3
