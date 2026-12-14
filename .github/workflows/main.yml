@@ -99,7 +99,8 @@ jobs:
           export PATH=$CLANG_DIR:$PATH
           export KVER=$(make O=out -s kernelrelease)
           echo "KVER=$KVER"
-          make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD/out EXTRA_CFLAGS="-Wno-error -Wno-error=incompatible-pointer-types" modules
+          # Direkt gegen out/ bauen + Include-Pfad vom Treiber mitgeben, sonst findet er drv_types.h nicht
+          make -C $PWD/out M=$PWD/drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KVER=$KVER KSRC=$PWD/out EXTRA_CFLAGS="-I$PWD/drivers/net/wireless/rtl8812au/include -I$PWD/drivers/net/wireless/rtl8812au/hal/phydm -Wno-error -Wno-error=incompatible-pointer-types" modules
           find . -name "8812au.ko" | head
           ls -lh drivers/net/wireless/rtl8812au/8812au.ko || echo "KEIN KO GEBAUT"
 
