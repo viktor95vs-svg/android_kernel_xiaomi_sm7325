@@ -19,6 +19,14 @@ jobs:
           cd kernel
           git log --oneline -3
 
+      - name: Setup Clang
+        run: |
+          mkdir -p clang
+          curl -L -o clang.tar.gz https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/10032024/neutron-clang-10032024.tar.gz
+          tar -xf clang.tar.gz -C clang
+          echo "$PWD/clang/bin" >> $GITHUB_PATH
+          clang --version
+
       - name: Add RTL8812AU driver
         run: |
           cd kernel
@@ -29,6 +37,15 @@ jobs:
         run: |
           cd kernel
           export ARCH=arm64
+          export LLVM=1
+          export LLVM_IAS=1
+          export CC=clang
+          export LD=ld.lld
+          export AR=llvm-ar
+          export NM=llvm-nm
+          export STRIP=llvm-strip
+          export OBJCOPY=llvm-objcopy
+          export OBJDUMP=llvm-objdump
           make O=out xiaomi-qgki_defconfig
           cat arch/arm64/configs/redwood.config >> out/.config
           echo 'CONFIG_RTL8812AU=m' >> out/.config
@@ -39,10 +56,9 @@ jobs:
         run: |
           cd kernel
           export ARCH=arm64
-          mkdir -p clang
-          curl -L -o clang.tar.gz https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/10032024/neutron-clang-10032024.tar.gz
-          tar -xf clang.tar.gz -C clang
-          export PATH=$PWD/clang/bin:$PATH
+          export LLVM=1
+          export LLVM_IAS=1
+          export PATH=$PWD/../clang/bin:$PATH
           make O=out -j$(nproc) CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump Image.gz-dtb
           ls -lh out/arch/arm64/boot/Image.gz-dtb
 
@@ -50,11 +66,12 @@ jobs:
         run: |
           cd kernel
           export ARCH=arm64
-          export PATH=$PWD/clang/bin:$PATH
-          export CROSS_COMPILE=aarch64-linux-gnu-
+          export LLVM=1
+          export LLVM_IAS=1
+          export PATH=$PWD/../clang/bin:$PATH
           export KVER=$(make O=out -s kernelrelease)
           echo "KVER=$KVER"
-          make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD/out modules || echo "Externer Build fehlgeschlagen, versuche in-tree"
+          make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD/out modules || echo "Externer Build fehlgeschlagen"
           find . -name "8812au.ko" | head
 
       - name: Package AnyKernel3 Redwood only
