@@ -10,7 +10,7 @@ jobs:
       - name: Install deps
         run: |
           sudo apt update
-          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip
+          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd
 
       - name: Clone Scarlet
         run: |
@@ -18,14 +18,17 @@ jobs:
           git clone --depth 1 --branch main https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel
           cd kernel
           git log --oneline -3
+          ls arch/arm64/configs/ | grep -E "xiaomi-qgki|redwood|lisa"
 
-      - name: Setup Clang
+      - name: Setup Neutron Clang 24
         run: |
-          mkdir -p clang
-          curl -L -o clang.tar.gz https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/10032024/neutron-clang-10032024.tar.gz
-          tar -xf clang.tar.gz -C clang
-          echo "$PWD/clang/bin" >> $GITHUB_PATH
-          clang --version
+          mkdir -p clang-tool
+          cd clang-tool
+          curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
+          bash antman -S
+          CLANG_BIN=$(find $HOME -name clang -type f -path "*bin/clang" | head -1)
+          echo "CLANG_BIN=$CLANG_BIN"
+          $CLANG_BIN --version
 
       - name: Add RTL8812AU driver
         run: |
@@ -39,13 +42,9 @@ jobs:
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
-          export CC=clang
-          export LD=ld.lld
-          export AR=llvm-ar
-          export NM=llvm-nm
-          export STRIP=llvm-strip
-          export OBJCOPY=llvm-objcopy
-          export OBJDUMP=llvm-objdump
+          CLANG_BIN=$(find $HOME -name clang -type f -path "*bin/clang" | head -1)
+          export PATH=$(dirname $CLANG_BIN):$PATH
+          clang --version
           make O=out xiaomi-qgki_defconfig
           cat arch/arm64/configs/redwood.config >> out/.config
           echo 'CONFIG_RTL8812AU=m' >> out/.config
@@ -58,7 +57,8 @@ jobs:
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
-          export PATH=$PWD/../clang/bin:$PATH
+          CLANG_BIN=$(find $HOME -name clang -type f -path "*bin/clang" | head -1)
+          export PATH=$(dirname $CLANG_BIN):$PATH
           make O=out -j$(nproc) CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump Image.gz-dtb
           ls -lh out/arch/arm64/boot/Image.gz-dtb
 
@@ -68,35 +68,70 @@ jobs:
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
-          export PATH=$PWD/../clang/bin:$PATH
+          CLANG_BIN=$(find $HOME -name clang -type f -path "*bin/clang" | head -1)
+          export PATH=$(dirname $CLANG_BIN):$PATH
           export KVER=$(make O=out -s kernelrelease)
           echo "KVER=$KVER"
           make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD/out modules || echo "Externer Build fehlgeschlagen"
           find . -name "8812au.ko" | head
 
-      - name: Package AnyKernel3 Redwood only
+      - name: Package AnyKernel3 - exakt wie Scarlet
         run: |
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git anykernel
           cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
           find kernel -name "8812au.ko" -exec cp {} anykernel/ \; || true
           cd anykernel
           cat > anykernel.sh <<'EOF'
-          # AnyKernel3 - Scarlet Redwood only
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+          
+          ### AnyKernel setup
+          # global properties
           properties() { '
-          kernel.string=Scarlet v7.0 Redwood + RTL8812AU
+          kernel.string=Scarlet
+          kernel.revision=5.4
+          kernel.made=Tashar @ Atom-X-Devs
+          anykernel3.made=osm0sis @ xda-developers
+          kernel.compiler=Neutron clang 24.0.0
+          message.word=Thank you for installing Scarlet
           do.devicecheck=1
-          do.modules=0
           do.cleanup=1
-          do.cleanuponabort=0
           device.name1=redwood
-          device.name2=redwood_global
-          device.name3=redwood_in
-          supported.versions=13
-          '; }
+          device.name2=redwoodin
+          device.name3=lisa
+          supported.versions=12-17
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; } # end properties
+          
+          ### AnyKernel install
+          # boot shell variables
+          BLOCK=boot;
+          IS_SLOT_DEVICE=auto;
+          NO_BLOCK_DISPLAY=1;
+          
+          # import functions/variables and setup patching - see for reference (DO NOT REMOVE)
           . tools/ak3-core.sh;
+          
+          # boot install
           dump_boot;
+          
           write_boot;
+          ## end boot install
+          
+          # vendor_boot shell variables
+          BLOCK=vendor_boot
+          
+          # reset for vendor_boot patching
+          reset_ak;
+          
+          # vendor_boot install
+          split_boot;
+          
+          flash_boot;
+          ## end vendor_boot install
           EOF
+          cat anykernel.sh
           zip -r9 ../Scarlet-Redwood-RTL8812AU.zip . -x ".git*"
           cd ..
           ls -lh Scarlet-Redwood-RTL8812AU.zip
