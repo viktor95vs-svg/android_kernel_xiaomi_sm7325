@@ -79,10 +79,10 @@ jobs:
           export PATH=$CLANG_DIR:$PATH
           make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" Image.gz dtbs
           ls -lh out/arch/arm64/boot/Image.gz
-          ls out/arch/arm64/boot/dts/qcom/ | grep -i redwood || ls out/arch/arm64/boot/dts/qcom/ | grep -i sm7325 || ls out/arch/arm64/boot/dts/qcom/ | head -20
-          # Image.gz-dtb selbst bauen wie Scarlet es macht
-          DTB=$(find out/arch/arm64/boot/dts -name "*redwood*.dtb" | head -1)
-          if [ -z "$DTB" ]; then DTB=$(find out/arch/arm64/boot/dts -name "*sm7325*.dtb" | head -1); fi
+          find out/arch/arm64/boot/dts -name "*.dtb" | head -20
+          # Richtiger Pfad: dts/vendor/qcom/, Base ist yupik.dtb (SM7325)
+          DTB=$(find out/arch/arm64/boot/dts -name "yupik.dtb" | head -1)
+          if [ -z "$DTB" ]; then DTB=$(find out/arch/arm64/boot/dts -name "*.dtb" | head -1); fi
           echo "DTB=$DTB"
           cat out/arch/arm64/boot/Image.gz "$DTB" > out/arch/arm64/boot/Image.gz-dtb
           ls -lh out/arch/arm64/boot/Image.gz-dtb
