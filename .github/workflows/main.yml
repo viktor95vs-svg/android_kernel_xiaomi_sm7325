@@ -1,4 +1,4 @@
-name: Scarlet-Redwood-RTL8812AU
+name: Scarlet-Redwood-RTL8812AU-Lineage13
 on:
   workflow_dispatch:
 jobs:
@@ -18,33 +18,24 @@ jobs:
           git clone --depth 1 --branch main https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel
           cd kernel
           git log --oneline -3
+          echo "=== configs/ ==="
           ls arch/arm64/configs/ | head -n 100
+          echo "=== configs/vendor/ ==="
+          ls arch/arm64/configs/vendor/ | head -n 100
 
       - name: Setup Neutron Clang 24
         run: |
-          pwd; ls -la
           mkdir -p clang-tool
           cd clang-tool
           curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
           bash antman -S
           bash antman --patch=glibc || true
-          echo "=== WO BIN ICH ==="
-          pwd; ls -la
-          echo "=== ALLE CLANG DATEIEN ==="
-          find . -type f -name "clang*" | head -n 50
-          find $HOME -type f -name "clang" 2>/dev/null | head -n 20
           CLANG_BIN=$(find . $HOME -type f -name "clang" 2>/dev/null | head -1)
-          echo "CLANG_BIN=$CLANG_BIN"
           if [ -z "$CLANG_BIN" ]; then
             CLANG_BIN=$(find . $HOME -type f -name "clang-*" 2>/dev/null | head -1)
-            echo "FALLBACK CLANG_BIN=$CLANG_BIN"
-          fi
-          if [ -z "$CLANG_BIN" ]; then
-            echo "KEIN CLANG GEFUNDEN, Struktur:"
-            ls -R | head -n 200
-            exit 1
           fi
           CLANG_BIN=$(realpath $CLANG_BIN)
+          echo "CLANG_BIN=$CLANG_BIN"
           echo "CLANG_DIR=$(dirname $CLANG_BIN)" >> $GITHUB_ENV
           echo "$(dirname $CLANG_BIN)" >> $GITHUB_PATH
           $CLANG_BIN --version
@@ -56,7 +47,7 @@ jobs:
           git clone --depth 1 https://github.com/aircrack-ng/rtl8812au.git drivers/net/wireless/rtl8812au
           ls drivers/net/wireless/rtl8812au | head -20
 
-      - name: Defconfig Scarlet Stock
+      - name: Defconfig Lineage QGKI Redwood
         run: |
           cd kernel
           export ARCH=arm64
@@ -64,8 +55,31 @@ jobs:
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:$PATH
           clang --version
-          ls arch/arm64/configs/ | grep xiaomi || true
-          make O=out xiaomi_stock_defconfig
+          echo "=== Suche QGKI Defconfig ==="
+          ls arch/arm64/configs/ | grep -i qgki || true
+          ls arch/arm64/configs/vendor/ | grep -i qgki || true
+          ls arch/arm64/configs/vendor/ | grep -i redwood || true
+          # QGKI für Lineage: erst vendor/xiaomi-qgki, dann xiaomi-qgki, sonst Stock als Fallback
+          if [ -f arch/arm64/configs/vendor/xiaomi-qgki_defconfig ]; then
+            echo "Nehme vendor/xiaomi-qgki_defconfig"
+            make O=out vendor/xiaomi-qgki_defconfig
+          elif [ -f arch/arm64/configs/xiaomi-qgki_defconfig ]; then
+            echo "Nehme xiaomi-qgki_defconfig"
+            make O=out xiaomi-qgki_defconfig
+          else
+            echo "Kein QGKI gefunden, Fallback xiaomi_stock_defconfig"
+            make O=out xiaomi_stock_defconfig
+          fi
+          # Redwood-Fragment dazu, wenn es existiert
+          if [ -f arch/arm64/configs/vendor/redwood.config ]; then
+            cat arch/arm64/configs/vendor/redwood.config >> out/.config
+            echo "redwood.config aus vendor/ dazu"
+          elif [ -f arch/arm64/configs/redwood.config ]; then
+            cat arch/arm64/configs/redwood.config >> out/.config
+            echo "redwood.config aus configs/ dazu"
+          else
+            echo "Kein redwood.config gefunden"
+          fi
           echo 'CONFIG_RTL8812AU=m' >> out/.config
           make O=out olddefconfig
           grep RTL8812AU out/.config || echo "RTL8812AU NICHT GEFUNDEN"
@@ -148,12 +162,12 @@ jobs:
           flash_boot;
           ## end vendor_boot install
           EOF
-          zip -r9 ../Scarlet-Redwood-RTL8812AU.zip . -x ".git*"
+          zip -r9 ../Scarlet-Redwood-RTL8812AU-Lineage13.zip . -x ".git*"
           cd ..
-          ls -lh Scarlet-Redwood-RTL8812AU.zip
+          ls -lh Scarlet-Redwood-RTL8812AU-Lineage13.zip
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: Scarlet-Redwood-RTL8812AU
-          path: Scarlet-Redwood-RTL8812AU.zip
+          name: Scarlet-Redwood-RTL8812AU-Lineage13
+          path: Scarlet-Redwood-RTL8812AU-Lineage13.zip
