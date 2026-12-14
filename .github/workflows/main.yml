@@ -18,8 +18,6 @@ jobs:
           git clone --depth 1 --branch main https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel
           cd kernel
           git log --oneline -3
-          git revert --no-edit 0d5491c3f || true
-          git log --oneline -3
           ls arch/arm64/configs/ | head -n 100
           ls arch/arm64/configs/vendor/ | head -n 100
 
@@ -68,7 +66,8 @@ jobs:
             cat arch/arm64/configs/redwood.config >> out/.config
           fi
           make O=out olddefconfig
-          ./scripts/config --file out/.config -e CONFIG_SCHEDSTATS -e CONFIG_SCHED_DEBUG
+          # Statt git revert: den kaputten 0d5491c3f-Commit per Config rückgängig machen
+          ./scripts/config --file out/.config -d CONFIG_SCHED_DEBUG -e CONFIG_SCHEDSTATS
           make O=out olddefconfig
           grep -E "SCHEDSTATS|SCHED_DEBUG" out/.config || true
 
