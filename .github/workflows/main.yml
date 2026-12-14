@@ -18,9 +18,9 @@ jobs:
           git clone --depth 1 --branch main https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel
           cd kernel
           git log --oneline -3
-          echo "=== configs/ ==="
+          git revert --no-edit 0d5491c3f || true
+          git log --oneline -3
           ls arch/arm64/configs/ | head -n 100
-          echo "=== configs/vendor/ ==="
           ls arch/arm64/configs/vendor/ | head -n 100
 
       - name: Setup Neutron Clang 24
@@ -55,34 +55,22 @@ jobs:
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:$PATH
           clang --version
-          echo "=== Suche QGKI Defconfig ==="
-          ls arch/arm64/configs/ | grep -i qgki || true
-          ls arch/arm64/configs/vendor/ | grep -i qgki || true
-          ls arch/arm64/configs/vendor/ | grep -i redwood || true
-          # QGKI für Lineage: erst vendor/xiaomi-qgki, dann xiaomi-qgki, sonst Stock als Fallback
           if [ -f arch/arm64/configs/vendor/xiaomi-qgki_defconfig ]; then
-            echo "Nehme vendor/xiaomi-qgki_defconfig"
             make O=out vendor/xiaomi-qgki_defconfig
           elif [ -f arch/arm64/configs/xiaomi-qgki_defconfig ]; then
-            echo "Nehme xiaomi-qgki_defconfig"
             make O=out xiaomi-qgki_defconfig
           else
-            echo "Kein QGKI gefunden, Fallback xiaomi_stock_defconfig"
             make O=out xiaomi_stock_defconfig
           fi
-          # Redwood-Fragment dazu, wenn es existiert
           if [ -f arch/arm64/configs/vendor/redwood.config ]; then
             cat arch/arm64/configs/vendor/redwood.config >> out/.config
-            echo "redwood.config aus vendor/ dazu"
           elif [ -f arch/arm64/configs/redwood.config ]; then
             cat arch/arm64/configs/redwood.config >> out/.config
-            echo "redwood.config aus configs/ dazu"
-          else
-            echo "Kein redwood.config gefunden"
           fi
-          echo 'CONFIG_RTL8812AU=m' >> out/.config
           make O=out olddefconfig
-          grep RTL8812AU out/.config || echo "RTL8812AU NICHT GEFUNDEN"
+          ./scripts/config --file out/.config -e CONFIG_SCHEDSTATS -e CONFIG_SCHED_DEBUG
+          make O=out olddefconfig
+          grep -E "SCHEDSTATS|SCHED_DEBUG" out/.config || true
 
       - name: Build Kernel
         run: |
@@ -91,7 +79,7 @@ jobs:
           export LLVM=1
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:$PATH
-          make O=out -j$(nproc) CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump Image.gz-dtb
+          make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" Image.gz-dtb
           ls -lh out/arch/arm64/boot/Image.gz-dtb
 
       - name: Build RTL8812AU module
@@ -115,9 +103,6 @@ jobs:
           cat > anykernel.sh <<'EOF'
           ### AnyKernel3 Ramdisk Mod Script
           ## osm0sis @ xda-developers
-          
-          ### AnyKernel setup
-          # global properties
           properties() { '
           kernel.string=Scarlet
           kernel.revision=5.4
@@ -134,33 +119,16 @@ jobs:
           supported.patchlevels=
           supported.vendorpatchlevels=
           '; } # end properties
-          
-          ### AnyKernel install
-          # boot shell variables
           BLOCK=boot;
           IS_SLOT_DEVICE=auto;
           NO_BLOCK_DISPLAY=1;
-          
-          # import functions/variables and setup patching - see for reference (DO NOT REMOVE)
           . tools/ak3-core.sh;
-          
-          # boot install
           dump_boot;
-          
           write_boot;
-          ## end boot install
-          
-          # vendor_boot shell variables
           BLOCK=vendor_boot
-          
-          # reset for vendor_boot patching
           reset_ak;
-          
-          # vendor_boot install
           split_boot;
-          
           flash_boot;
-          ## end vendor_boot install
           EOF
           zip -r9 ../Scarlet-Redwood-RTL8812AU-Lineage13.zip . -x ".git*"
           cd ..
