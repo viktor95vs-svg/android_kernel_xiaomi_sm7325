@@ -1,4 +1,4 @@
-name: Scarlet-Redwood-RTL8812AU-KSUNext
+name: Scarlet-Redwood-RTL8812AU-Lineage13
 on:
   workflow_dispatch:
 jobs:
@@ -20,16 +20,6 @@ jobs:
           git log --oneline -3
           ls arch/arm64/configs/ | head -n 100
           ls arch/arm64/configs/vendor/ | head -n 100
-
-      - name: Replace KernelSU with KernelSU-Next
-        run: |
-          cd kernel
-          ls -d KernelSU 2>/dev/null || echo "KEIN KernelSU ORDNER"
-          # Altes KernelSU raus, KSU Next rein
-          rm -rf KernelSU
-          curl -LSs "https://raw.githubusercontent.com/rifsxd/KernelSU-Next/next/kernel/setup.sh" | bash -s next
-          ls KernelSU | head -20
-          grep -r "KSU_NEXT\|KernelSU-Next" KernelSU/Makefile 2>/dev/null | head -5 || true
 
       - name: Setup Neutron Clang 24
         run: |
@@ -81,10 +71,8 @@ jobs:
           fi
           make O=out olddefconfig
           ./scripts/config --file out/.config -d CONFIG_SCHED_DEBUG -e CONFIG_SCHEDSTATS
-          # KSU Next aktivieren, falls Defconfig es nicht schon hat
-          ./scripts/config --file out/.config -e CONFIG_KSU
           make O=out olddefconfig
-          grep -E "CONFIG_KSU=|SCHEDSTATS|SCHED_DEBUG" out/.config || true
+          grep -E "SCHEDSTATS|SCHED_DEBUG" out/.config || true
 
       - name: Build Kernel
         run: |
@@ -111,8 +99,9 @@ jobs:
           export PATH=$CLANG_DIR:$PATH
           export KVER=$(make O=out -s kernelrelease)
           echo "KVER=$KVER"
-          # WICHTIG: Original-Befehl wie in Log 11 - Wrapper-Makefile des Treibers nutzen, KEIN make -C out M=...
-          # KEIN EXTRA_CFLAGS hier, das hat in Log 13 den Include-Pfad kaputt gemacht
+          # FIX: Original-Befehl wie in Log 11 - KEIN make -C out, KEIN EXTRA_CFLAGS
+          # EXTRA_CFLAGS hat in Log 13 drv_types.h kaputt gemacht,
+          # make -C out hat in Log 14 0 Module gebaut
           make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD/out modules
           find . -name "8812au.ko" | head
           ls -lh drivers/net/wireless/rtl8812au/8812au.ko || echo "KEIN KO GEBAUT"
@@ -154,12 +143,12 @@ jobs:
           split_boot;
           flash_boot;
           EOF
-          zip -r9 ../Scarlet-Redwood-RTL8812AU-KSUNext.zip . -x ".git*"
+          zip -r9 ../Scarlet-Redwood-RTL8812AU-Lineage13.zip . -x ".git*"
           cd ..
-          ls -lh Scarlet-Redwood-RTL8812AU-KSUNext.zip
+          ls -lh Scarlet-Redwood-RTL8812AU-Lineage13.zip
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: Scarlet-Redwood-RTL8812AU-KSUNext
-          path: Scarlet-Redwood-RTL8812AU-KSUNext.zip
+          name: Scarlet-Redwood-RTL8812AU-Lineage13
+          path: Scarlet-Redwood-RTL8812AU-Lineage13.zip
