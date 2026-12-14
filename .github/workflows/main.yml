@@ -1,347 +1,97 @@
-name: Build Monster Kernel - redwood
+name: Scarlet-Redwood-RTL8812AU
 
 on:
   workflow_dispatch:
 
 jobs:
-  build-kernel:
+  build:
     runs-on: ubuntu-22.04
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Install deps
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y bc bison build-essential ccache clang lld llvm gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu curl flex git libssl-dev libelf-dev libncurses-dev unzip zip zstd python3 wget
+          sudo apt update
+          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3
 
-      - name: Clone Scarlet 5.4 - A13 Base
+      - name: Clone Scarlet
         run: |
-          git clone --depth=1 https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel_src
-          cd kernel_src
+          git clone --depth 1 --branch main https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel
+          cd kernel
           git log --oneline -3
 
-      - name: Add KSU-Next - No SUSFS - LEGACY for 5.4 qgki
+      - name: Add RTL8812AU driver
         run: |
-          cd kernel_src
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
-          echo "KSU-Next Legacy drin"
-          ls -d drivers/kernelsu || ls -d KernelSU || echo "KSU Ordner Check"
+          cd kernel
+          git clone --depth 1 https://github.com/morrownr/8812au-20210629.git drivers/net/wireless/rtl8812au
+          # In Kconfig / Makefile einhängen
+          echo 'source "drivers/net/wireless/rtl8812au/Kconfig"' >> drivers/net/wireless/Kconfig
+          echo 'obj-$(CONFIG_RTL8812AU) += rtl8812au/' >> drivers/net/wireless/Makefile
 
-      - name: Download Clang 14 - r450784d - FIXED Mirror
+      - name: Defconfig Redwood QGKI
         run: |
-          rm -rf clang
-          echo "Versuch 1: crDroid Mirror Clang 14"
-          git clone --depth=1 https://github.com/crdroidandroid/android_prebuilts_clang_kernel_linux-x86_clang-r450784d.git clang || echo "Mirror 1 fehlgeschlagen"
-          if [ ! -f clang/bin/clang ]; then
-            echo "Versuch 2: Proton Clang"
-            rm -rf clang
-            git clone --depth=1 https://github.com/kdrag0n/proton-clang.git clang
-          fi
-          if [ ! -f clang/bin/clang ]; then
-            echo "Versuch 3: AOSP Clang Tarball"
-            rm -rf clang
-            mkdir -p clang
-            curl -LSs "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r450784d.tar.gz" -o clang.tar.gz || true
-            tar -xzf clang.tar.gz -C clang || true
-          fi
-          ./clang/bin/clang --version
-          ls clang/bin/ | head -20
-
-      - name: Download Stock Images - V14.0.2.0.TMSMIXM - DEINE VERSION
-        continue-on-error: true
-        run: |
-          mkdir -p stock
-          set +e
-          wget -O stock/miui.tgz "https://bigota.d.miui.com/V14.0.2.0.TMSMIXM/redwood_global_images_V14.0.2.0.TMSMIXM_20230210.0000.00_13.0_global.tgz" || true
-          wget -O stock/miui2.tgz "https://cdn-ota.azureedge.net/V14.0.2.0.TMSMIXM/redwood_global_images_V14.0.2.0.TMSMIXM_20230210.0000.00_13.0_global.tgz" || true
-          wget -O stock/miui3.tgz "https://bigota.d.miui.com/V14.0.5.0.TMSMIXM/redwood_global_images_V14.0.5.0.TMSMIXM_20230901.0000.00_13.0_global.tgz" || true
-          if [ -f stock/miui.tgz ]; then tar -xzf stock/miui.tgz -C stock || true; fi
-          if [ -f stock/miui2.tgz ]; then tar -xzf stock/miui2.tgz -C stock || true; fi
-          if [ -f stock/miui3.tgz ]; then tar -xzf stock/miui3.tgz -C stock || true; fi
-          find stock -name "boot.img" -exec cp {} stock/boot.img \; || true
-          find stock -name "vendor_boot.img" -exec cp {} stock/vendor_boot.img \; || true
-          find stock -name "dtbo.img" -exec cp {} stock/dtbo.img \; || true
-          ls -lh stock/*.img || echo "KEIN STOCK - AnyKernel macht Repack auf Handy, Build geht weiter"
-          set -e
-          echo "Stock-Step fertig"
-
-      - name: Clone AnyKernel3
-        run: |
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
-          ls anykernel/
-
-      - name: Fix Kernel Sources - FIXED CFI aus + module-lto.lds ALIGN_CFI + get_panel
-        run: |
-          cd kernel_src
-          python3 << 'PY'
-          import pathlib, re
-          p = pathlib.Path('include/linux/usb.h')
-          lines = p.read_text().splitlines()
-          idx = next((i for i, l in enumerate(lines) if 'iso_frame_desc[]' in l), None)
-          new = []
-          if idx is not None:
-              for i, line in enumerate(lines):
-                  if idx < i < idx+30 and 'ANDROID_KABI_RESERVE' in line:
-                      continue
-                  new.append(line)
-          else:
-              new = lines
-          p.write_text('\n'.join(new) + '\n')
-          p2 = pathlib.Path('kernel/softirq.c')
-          t2 = p2.read_text().replace('tsk->state', 'tsk->__state')
-          p2.write_text(t2)
-          p3 = pathlib.Path('mm/vmscan.c')
-          t3 = p3.read_text()
-          if 'shrinker_rwsem' in t3 and 'DECLARE_RWSEM(shrinker_rwsem)' not in t3 and 'DEFINE_RWSEM(shrinker_rwsem)' not in t3:
-              parts = t3.split('\n')
-              last_inc = max([i for i, l in enumerate(parts) if l.startswith('#include')])
-              parts.insert(last_inc+1, 'static DECLARE_RWSEM(shrinker_rwsem);')
-              t3 = '\n'.join(parts)
-          p3.write_text(t3)
-          for fp in pathlib.Path('block').glob('*.c'):
-              t = fp.read_text()
-              nt = t.replace('blk_mq_sched_try_insert_merge(q, rq, false)', 'blk_mq_sched_try_insert_merge(q, rq, NULL)')
-              nt = re.sub(r'blk_mq_sched_try_insert_merge\(([^,\)]+),\s*([^,\)]+)\)', r'blk_mq_sched_try_insert_merge(\1, \2, NULL)', nt)
-              if nt != t:
-                  fp.write_text(nt)
-                  print(f'Fixed mq-deadline NULL {fp}')
-          shima = pathlib.Path('drivers/interconnect/qcom/shima.c')
-          if shima.exists():
-              ts = shima.read_text()
-              if 'const struct regmap_config icc_regmap_config =' not in ts and 'static const struct regmap_config icc_regmap_config' not in ts:
-                  lines_s = ts.split('\n')
-                  li = max([i for i,l in enumerate(lines_s) if l.startswith('#include')])
-                  inject = '/* FIX Log20: icc_regmap_config direkt definiert */\nstatic const struct regmap_config icc_regmap_config = {\n\t.reg_bits = 32,\n\t.val_bits = 32,\n\t.reg_stride = 4,\n\t.fast_io = true,\n};'
-                  lines_s.insert(li+1, inject)
-                  ts = '\n'.join(lines_s)
-                  shima.write_text(ts)
-                  print('Fixed shima.c DEFINE icc_regmap_config')
-          cam = pathlib.Path('techpack/camera/drivers/cam_sensor_module/cam_flash/cam_flash_core.c')
-          if cam.exists():
-              tc = cam.read_text()
-              if 'QUERY_MAX_AVAIL_CURRENT' in tc and '#define QUERY_MAX_AVAIL_CURRENT' not in tc:
-                  lines_c = tc.split('\n')
-                  li = max([i for i,l in enumerate(lines_c) if l.startswith('#include')])
-                  lines_c.insert(li+1, '#ifndef QUERY_MAX_AVAIL_CURRENT\n#define QUERY_MAX_AVAIL_CURRENT 0\n#endif\n/* FIX Log22: flash_led_param kommt aus include/linux/leds-qti-flash.h - NICHT doppelt definieren */')
-                  tc = '\n'.join(lines_c)
-                  cam.write_text(tc)
-                  print('Fixed cam_flash QUERY only, NO struct')
-          wd = pathlib.Path('include/soc/qcom/watchdog.h')
-          if wd.exists():
-              tw = wd.read_text()
-              if 'NR_IPI' in tw and '#define NR_IPI' not in tw and 'ifndef NR_IPI' not in tw:
-                  lines_w = tw.split('\n')
-                  li = max([i for i,l in enumerate(lines_w) if l.startswith('#include')])
-                  lines_w.insert(li+1, '#ifndef NR_IPI\n#define NR_IPI 8\n#endif')
-                  tw = '\n'.join(lines_w)
-                  wd.write_text(tw)
-                  print('Fixed watchdog.h NR_IPI')
-          dd = pathlib.Path('lib/dynamic_debug.c')
-          if dd.exists():
-              td = dd.read_text()
-              if 'struct file_operations' in td and 'proc_create' in td:
-                  td = td.replace('static const struct file_operations ddebug_proc_fops', 'static const struct proc_ops ddebug_proc_fops')
-                  dd.write_text(td)
-                  print('Fixed dynamic_debug proc_ops')
-          lpm = pathlib.Path('drivers/cpuidle/lpm-levels.c')
-          if lpm.exists():
-              tl = lpm.read_text()
-              calls = []
-              for line in tl.split('\n'):
-                  if 'get_panel' in line and 'extern' not in line and 'struct drm_panel *get_panel' not in line:
-                      m = re.search(r'get_panel\s*\(([^)]*)\)', line)
-                      if m:
-                          calls.append(m.group(1).strip())
-              print(f'get_panel Aufrufe gefunden: {calls}')
-              if any(c == '' or c == 'void' for c in calls):
-                  sig = 'void'
-                  body = 'return NULL;'
-              elif calls:
-                  sig = 'u32 display_id'
-                  body = '(void)display_id; return NULL;'
-              else:
-                  sig = 'void'
-                  body = 'return NULL;'
-              stub = f'/* FIX Log25: get_panel mit richtiger Signatur */\nstruct drm_panel *get_panel({sig}) {{ {body} }}'
-              lines_l = tl.split('\n')
-              replaced = False
-              for i, line in enumerate(lines_l):
-                  if 'get_panel' in line and 'extern' in line:
-                      lines_l[i] = stub
-                      replaced = True
-                      print(f'Fixed get_panel DEFINE mit Signatur ({sig}) Zeile {i+1}')
-                      break
-                  if 'struct drm_panel *get_panel()' in line:
-                      lines_l[i] = stub
-                      replaced = True
-                      print(f'Fixed get_panel alte () Definition ersetzt mit ({sig})')
-                      break
-              if not replaced and 'get_panel(' not in tl:
-                  li = max([j for j,l in enumerate(lines_l) if l.startswith('#include')])
-                  lines_l.insert(li+1, stub)
-                  print('Fixed get_panel DEFINE eingefügt')
-              lpm.write_text('\n'.join(lines_l))
-          lds = pathlib.Path('scripts/module-lto.lds')
-          if lds.exists():
-              tl = lds.read_text()
-              if 'ALIGN_CFI' in tl:
-                  tl = tl.replace('ALIGN_CFI', 'ALIGN(8)')
-                  lds.write_text(tl)
-                  print('Fixed module-lto.lds ALIGN_CFI -> ALIGN(8)')
-          print('Fixes fertig - CFI + module-lto + get_panel')
-          PY
-
-      - name: Build - Clang 14 - NetHunter + Matroschka + AWUS - FIXED
-        run: |
-          cd kernel_src
-          export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
-          export KBUILD_BUILD_USER="MonsterBuilder"
-          export KBUILD_BUILD_HOST="GitHubCloud"
+          cd kernel
           export ARCH=arm64
-          export CROSS_COMPILE=aarch64-linux-gnu-
-          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
-          export CC=clang
-          export LD=ld.lld
-          export AR=llvm-ar
-          export NM=llvm-nm
-          export OBJCOPY=llvm-objcopy
-          export CLANG_TRIPLE=aarch64-linux-gnu-
-          export LLVM=1
-          export LLVM_IAS=1
-          export KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=strict-prototypes -Wno-strict-prototypes"
-          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=strict-prototypes -Wno-strict-prototypes" xiaomi_stock_defconfig
-          ./scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_KSU_KPROBE_HOOKS -e CONFIG_KPROBES -e CONFIG_KPROBE_EVENTS -e CONFIG_USB_CONFIGFS -e CONFIG_USB_GADGET -e CONFIG_USB_CONFIGFS_F_HID -e CONFIG_USB_CONFIGFS_F_MASS_STORAGE -e CONFIG_USB_CONFIGFS_F_RNDIS -e CONFIG_USB_CONFIGFS_F_ACM -e CONFIG_USB_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_NET_DRIVERS -e CONFIG_USB_USBNET -e CONFIG_USB_NET_CDCETHER -e CONFIG_USB_NET_RNDIS_HOST -e CONFIG_USB_RTL8152 -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_MAC80211_MESH -e CONFIG_RFKILL -e CONFIG_PACKET -e CONFIG_TUN -e CONFIG_WIREGUARD -e CONFIG_NETFILTER -e CONFIG_BRIDGE -e CONFIG_VETH -e CONFIG_IPV6 -e CONFIG_IP_NF_IPTABLES -e CONFIG_NF_NAT -e CONFIG_MODULES -e CONFIG_MODULE_UNLOAD -e CONFIG_WLAN -e CONFIG_CFG80211_WEXT -e CONFIG_INTERCONNECT -e CONFIG_INTERCONNECT_QCOM -e CONFIG_INTERCONNECT_QCOM_RPMH -e CONFIG_INTERCONNECT_QCOM_SHIMA -e CONFIG_LEDS_QTI_FLASH -e CONFIG_LEDS_QPNP_FLASH -e CONFIG_QTI_FLASH_LED -d CONFIG_ZRAM -d CONFIG_MSM_PERFORMANCE -d CONFIG_QCOM_CORE_CTL -d CONFIG_ICNSS2 -d CONFIG_ICNSS -d CONFIG_SCHEDSTATS -d CONFIG_DEBUG_INFO -d CONFIG_DEBUG_INFO_BTF -d CONFIG_DYNAMIC_DEBUG -d CONFIG_DYNAMIC_DEBUG_CORE -d CONFIG_CFI_CLANG -d CONFIG_CFI -d CONFIG_CFI_PERMISSIVE -d CONFIG_SHADOW_CALL_STACK -d CONFIG_CFI_CLANG_SHADOW
-          yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=strict-prototypes -Wno-strict-prototypes" olddefconfig
-          make -j$(nproc) O=out ARCH=arm64 Image modules CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=strict-prototypes -Wno-strict-prototypes"
-          ls -lh out/arch/arm64/boot/Image || true
-          echo "Build ohne dtbs fertig - dtbo kommt aus Stock"
+          export SUBARCH=arm64
+          # QGKI Base + Redwood Overlay - genau wie im Changelog
+          make O=out xiaomi-qgki_defconfig
+          cat arch/arm64/configs/redwood.config >> out/.config
+          # Alfa an
+          echo 'CONFIG_RTL8812AU=m' >> out/.config
+          echo 'CONFIG_CFG80211=m' >> out/.config
+          echo 'CONFIG_MAC80211=m' >> out/.config
+          make O=out olddefconfig
+          grep RTL8812AU out/.config || echo "RTL8812AU NICHT GEFUNDEN"
 
-      - name: Build RTL8812AU - AWUS036ACH - FIXED 88XXau.ko + STRIP 356M -> 3M
+      - name: Build Kernel
         run: |
-          git clone --depth=1 https://github.com/aircrack-ng/rtl8812au.git rtl8812au
-          cd rtl8812au
-          export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
-          sed -i 's/-Wno-stringop-overread//g' Makefile
-          sed -i 's/-Wno-stringop-overflow//g' Makefile
-          sed -i 's/-Werror=unknown-warning-option//g' Makefile
-          echo 'EXTRA_CFLAGS += -Wno-unknown-warning-option -Wno-error -Wno-error=incompatible-pointer-types -Wno-incompatible-pointer-types' >> Makefile
-          make -j$(nproc) ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KSRC=$GITHUB_WORKSPACE/kernel_src/out CONFIG_RTW_DEBUG=n || true
-          echo "--- VOR STRIP ---"
-          ls -lh *.ko || echo "KEIN .ko gefunden"
-          echo "--- STRIP ---"
-          $GITHUB_WORKSPACE/clang/bin/llvm-strip --strip-debug 88XXau.ko || aarch64-linux-gnu-strip --strip-debug 88XXau.ko || llvm-strip --strip-debug 88XXau.ko || true
-          echo "--- NACH STRIP ---"
-          ls -lh 88XXau.ko
-          cp 88XXau.ko $GITHUB_WORKSPACE/88XXau.ko
-          cp 88XXau.ko $GITHUB_WORKSPACE/8812au.ko
-          ls -lh $GITHUB_WORKSPACE/*.ko
+          cd kernel
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export KBUILD_BUILD_USER=Scarlet
+          # Neutron Clang 24 wie im Changelog
+          mkdir -p clang
+          curl -L -o clang.tar.gz https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/10032024/neutron-clang-10032024.tar.gz
+          tar -xf clang.tar.gz -C clang
+          export PATH=$PWD/clang/bin:$PATH
+          make O=out -j$(nproc) CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump Image.gz-dtb
+          ls -lh out/arch/arm64/boot/Image.gz-dtb
+          find out -name "8812au.ko" -o -name "rtl8812au.ko" | head
 
-      - name: Repack Boot - echte boot.img - FIXED falls kein Stock
-        continue-on-error: true
+      - name: Package AnyKernel3 Redwood only
         run: |
-          mkdir -p repack
-          if [ -f stock/boot.img ]; then
-            cp stock/boot.img repack/boot.img
-            cp stock/vendor_boot.img repack/vendor_boot.img || true
-            cp kernel_src/out/arch/arm64/boot/Image repack/Image
-            cp kernel_src/out/arch/arm64/boot/dtbo.img repack/dtbo.img || cp stock/dtbo.img repack/dtbo.img || true
-            wget -q https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk -O magisk.apk || true
-            unzip -p magisk.apk lib/arm64-v8a/libmagiskboot.so > magiskboot || curl -LSs https://raw.githubusercontent.com/osm0sis/AnyKernel3/master/tools/magiskboot -o magiskboot
-            chmod +x magiskboot
-            cd repack
-            ../magiskboot unpack boot.img || true
-            cp Image kernel || true
-            ../magiskboot repack boot.img monster-boot.img || cp boot.img monster-boot.img
-            ls -lh monster-boot.img || true
-          else
-            echo "Kein Stock boot.img - AnyKernel3 macht Repack auf Slot A beim Flashen"
-            cp kernel_src/out/arch/arm64/boot/Image repack/Image || true
-            cp kernel_src/out/arch/arm64/boot/dtbo.img repack/dtbo.img || true
-            cp stock/vendor_boot.img repack/vendor_boot.img || true
-          fi
-
-      - name: Package ZIP - REDWOOD ONLY - BYPASS AK3 + CLEAN Tuna Beispiel
-        run: |
-          if [ -f repack/monster-boot.img ]; then cp repack/monster-boot.img anykernel/boot.img; fi
-          if [ -f repack/vendor_boot.img ]; then cp repack/vendor_boot.img anykernel/vendor_boot.img; fi
-          if [ -f repack/dtbo.img ]; then cp repack/dtbo.img anykernel/dtbo.img; fi
-          cp kernel_src/out/arch/arm64/boot/Image anykernel/Image
-          mkdir -p anykernel/modules
-          find kernel_src/out -name "*.ko" -exec cp {} anykernel/modules/ \; || true
-          cp 8812au.ko anykernel/modules/8812au.ko || true
-          cp 88XXau.ko anykernel/modules/88XXau.ko || true
-          echo "--- STRIP ALLE MODULE ---"
-          $GITHUB_WORKSPACE/clang/bin/llvm-strip --strip-debug anykernel/modules/*.ko || aarch64-linux-gnu-strip --strip-debug anykernel/modules/*.ko || true
-          ls -lh anykernel/modules/ | grep -E "8812|88XX" || echo "ALFA .ko FEHLT in modules/"
-          du -sh anykernel/modules/
-          echo "--- CLEAN: Tuna / Beispiel Dateien loeschen ---"
-          rm -f anykernel/KernelSU.sh anykernel/*.sh.bak anykernel/README.md
-          rm -rf anykernel/.git
-          ls -R anykernel | head -n 100
-          echo "--- CHECK: Kein tuna mehr in ganzer ZIP? ---"
-          grep -r -i "tuna\|maguro\|omap_hsmmc" anykernel/ && echo "FEHLER: Tuna noch drin!" || echo "OK: Kein Tuna mehr in ZIP"
-          cat > anykernel/anykernel.sh << 'AK3EOF'
-          # AnyKernel3 - Monster Redwood - LOS20 - A13 - BYPASS Unable to determine partition - CLEAN
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git anykernel
+          cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
+          # Alfa Modul mit rein
+          find kernel/out -name "*.ko" -exec cp {} anykernel/ \; || true
+          cd anykernel
+          # Tuna-Kram komplett raus - nur Redwood
+          rm -f README.md
+          cat > anykernel.sh <<'EOF'
+          # AnyKernel3 - Scarlet Redwood only
           properties() { '
-          kernel.string=Monster Redwood by MonsterBuilder
-          do.devicecheck=0
-          do.modules=1
-          do.systemless=1
+          kernel.string=Scarlet v7.0 Redwood + RTL8812AU
+          do.devicecheck=1
+          do.modules=0
           do.cleanup=1
           do.cleanuponabort=0
+          device.name1=redwood
+          device.name2=redwood_global
+          device.name3=redwood_in
+          supported.versions=13
           '; }
-
-          block=/dev/block/bootdevice/by-name/boot;
-          is_slot_device=1;
-          ramdisk_compression=auto;
-          patch_vbmeta_flag=auto;
-
           . tools/ak3-core.sh;
+          dump_boot;
+          write_boot;
+          EOF
+          cat anykernel.sh
+          zip -r9 ../Scarlet-Redwood-RTL8812AU.zip . -x ".git*"
+          cd ..
+          ls -lh Scarlet-Redwood-RTL8812AU.zip
 
-          # --- BYPASS: AK3 dump_boot/write_boot komplett ueberschreiben ---
-          find_boot() {
-            SLOT=""
-            if [ -f /proc/cmdline ]; then
-              SLOT=$(grep -o "androidboot.slot_suffix=[^ ]*" /proc/cmdline | cut -d= -f2)
-            fi
-            if [ -z "$SLOT" ]; then
-              SLOT=$(getprop ro.boot.slot_suffix 2>/dev/null)
-            fi
-            if [ -z "$SLOT" ]; then
-              SLOT="_a"
-            fi
-            ui_print "Slot erkannt: $SLOT";
-            for CAND in \
-              "/dev/block/bootdevice/by-name/boot$SLOT" \
-              "/dev/block/by-name/boot$SLOT" \
-              "/dev/block/platform/soc/1d84000.ufshc/by-name/boot$SLOT" \
-              "/dev/block/platform/soc/1d84000.ufshc/by-name/boot_a" \
-              "/dev/block/platform/soc/1d84000.ufshc/by-name/boot_b" \
-              "/dev/block/bootdevice/by-name/boot_a" \
-              "/dev/block/bootdevice/by-name/boot_b" \
-              "/dev/block/by-name/boot_a" \
-              "/dev/block/by-name/boot_b"; do
-              if [ -e "$CAND" ]; then
-                echo "$CAND"
-                return 0
-              fi
-            done
-            for F in /dev/block/platform/*/by-name/boot$SLOT /dev/block/platform/*/by-name/boot_a; do
-              if [ -e "$F" ]; then
-                echo "$F"
-                return 0
-              fi
-            done
-            echo ""
-            return 1
-          }
-
-          dump_boot() {
-            ui_print "Monster BYPASS: Suche boot Partition selbst...";
-            BOOT_PART=$(find_boot);
-            if [ -z "$BOOT_PART" ]; then
-              ui_print "FEHLER: Keine boot Partition gefunden!";
-              ls /dev/block/bootdevice/by-name/ 2>/dev/null || ui_print "bootdevice/by-name fehlt";
-              ls /dev/block/by-name/ 2>/dev/null || ui_print "by-name fehlt";
-              ls /dev/block/platform/*/by-name/ 2>/dev/null | head -n 50;
-              abort "Keine boot Partition gefunden - Abbruch, nichts geflasht";
-            fi
-            ui_print "Gef
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: Scarlet-Redwood-RTL8812AU
+          path: Scarlet-Redwood-RTL8812AU.zip
