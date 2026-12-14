@@ -47,7 +47,10 @@ jobs:
           # Fix für Scarlet 5.4 mit zurückportiertem proc_ops
           sed -i 's/struct file_operations/struct proc_ops/g' drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c
           sed -i 's/\.read =/.proc_read =/g; s/\.write =/.proc_write =/g; s/\.open =/.proc_open =/g; s/\.release =/.proc_release =/g; s/\.llseek =/.proc_lseek =/g' drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c
+          # FIX Log 15: proc_ops hat kein .owner Feld - Zeilen löschen
+          sed -i '/\.owner = THIS_MODULE,/d' drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c
           grep -n "proc_ops\|proc_read" drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c | head -20
+          grep -n "\.owner" drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c | head -20 || echo "KEIN OWNER MEHR - GUT"
 
       - name: Defconfig Lineage QGKI Redwood
         run: |
@@ -99,9 +102,6 @@ jobs:
           export PATH=$CLANG_DIR:$PATH
           export KVER=$(make O=out -s kernelrelease)
           echo "KVER=$KVER"
-          # FIX: Original-Befehl wie in Log 11 - KEIN make -C out, KEIN EXTRA_CFLAGS
-          # EXTRA_CFLAGS hat in Log 13 drv_types.h kaputt gemacht,
-          # make -C out hat in Log 14 0 Module gebaut
           make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD/out modules
           find . -name "8812au.ko" | head
           ls -lh drivers/net/wireless/rtl8812au/8812au.ko || echo "KEIN KO GEBAUT"
