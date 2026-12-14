@@ -18,7 +18,7 @@ jobs:
           git clone --depth 1 --branch main https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel
           cd kernel
           git log --oneline -3
-          ls arch/arm64/configs/ | grep -E "xiaomi-qgki|redwood|lisa"
+          ls arch/arm64/configs/ | head -n 100
 
       - name: Setup Neutron Clang 24
         run: |
@@ -36,7 +36,7 @@ jobs:
           git clone --depth 1 https://github.com/aircrack-ng/rtl8812au.git drivers/net/wireless/rtl8812au
           ls drivers/net/wireless/rtl8812au | head -20
 
-      - name: Defconfig Redwood QGKI
+      - name: Defconfig Scarlet Stock
         run: |
           cd kernel
           export ARCH=arm64
@@ -45,8 +45,8 @@ jobs:
           CLANG_BIN=$(find $HOME -name clang -type f -path "*bin/clang" | head -1)
           export PATH=$(dirname $CLANG_BIN):$PATH
           clang --version
-          make O=out xiaomi-qgki_defconfig
-          cat arch/arm64/configs/redwood.config >> out/.config
+          ls arch/arm64/configs/ | grep xiaomi || true
+          make O=out xiaomi_stock_defconfig
           echo 'CONFIG_RTL8812AU=m' >> out/.config
           make O=out olddefconfig
           grep RTL8812AU out/.config || echo "RTL8812AU NICHT GEFUNDEN"
