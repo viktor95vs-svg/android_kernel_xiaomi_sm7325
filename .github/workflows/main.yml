@@ -42,8 +42,12 @@ jobs:
       - name: Add RTL8812AU driver
         run: |
           cd kernel
-          git clone --depth 1 https://github.com/morrownr/8812au-20210629.git drivers/net/wireless/rtl8812au
+          git clone --depth 1 https://github.com/aircrack-ng/rtl8812au.git drivers/net/wireless/rtl8812au
           ls drivers/net/wireless/rtl8812au | head -20
+          # Fix für Scarlet 5.4 mit zurückportiertem proc_ops: file_operations -> proc_ops in rtw_proc.c
+          sed -i 's/struct file_operations/struct proc_ops/g' drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c
+          sed -i 's/\.read =/.proc_read =/g; s/\.write =/.proc_write =/g; s/\.open =/.proc_open =/g; s/\.release =/.proc_release =/g; s/\.llseek =/.proc_lseek =/g' drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c
+          grep -n "proc_ops\|proc_read" drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c | head -20
 
       - name: Defconfig Lineage QGKI Redwood
         run: |
