@@ -22,18 +22,33 @@ jobs:
 
       - name: Setup Neutron Clang 24
         run: |
+          pwd; ls -la
           mkdir -p clang-tool
           cd clang-tool
           curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
           bash antman -S
-          bash antman --patch=glibc
-          ls -R | head -n 100
-          CLANG_BIN=$(find $PWD -name clang -type f -path "*bin/clang" | head -1)
+          bash antman --patch=glibc || true
+          echo "=== WO BIN ICH ==="
+          pwd; ls -la
+          echo "=== ALLE CLANG DATEIEN ==="
+          find . -type f -name "clang*" | head -n 50
+          find $HOME -type f -name "clang" 2>/dev/null | head -n 20
+          CLANG_BIN=$(find . $HOME -type f -name "clang" 2>/dev/null | head -1)
           echo "CLANG_BIN=$CLANG_BIN"
+          if [ -z "$CLANG_BIN" ]; then
+            CLANG_BIN=$(find . $HOME -type f -name "clang-*" 2>/dev/null | head -1)
+            echo "FALLBACK CLANG_BIN=$CLANG_BIN"
+          fi
+          if [ -z "$CLANG_BIN" ]; then
+            echo "KEIN CLANG GEFUNDEN, Struktur:"
+            ls -R | head -n 200
+            exit 1
+          fi
+          CLANG_BIN=$(realpath $CLANG_BIN)
           echo "CLANG_DIR=$(dirname $CLANG_BIN)" >> $GITHUB_ENV
           echo "$(dirname $CLANG_BIN)" >> $GITHUB_PATH
           $CLANG_BIN --version
-          ld.lld --version || $(dirname $CLANG_BIN)/ld.lld --version
+          $(dirname $CLANG_BIN)/ld.lld --version
 
       - name: Add RTL8812AU driver
         run: |
