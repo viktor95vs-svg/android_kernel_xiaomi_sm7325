@@ -1,4 +1,4 @@
-name: Redwood-Android13-Nethunter
+name: NetHunter-Redwood-Poco-X5-Pro
 on:
   workflow_dispatch:
 jobs:
@@ -12,7 +12,39 @@ jobs:
           sudo apt update
           sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd
 
-      - name: Clone Scarlet - Basis
+      - name: Clone Kali NetHunter Kernels - deine Vorlage
+        run: |
+          git clone https://gitlab.com/kalilinux/nethunter/build-scripts/kali-nethunter-kernels.git kernels
+          ls kernels | head -20
+
+      - name: devices.yml Eintrag für redwood einfügen
+        run: |
+          cat > kernels/devices.yml <<'EOF'
+          redwood:
+            images :
+              rootfs      : full
+            kernels:
+              kernelstring: NetHunter kernel for Poco X5 Pro 5G
+              devicenames : redwood
+              arch        : arm64
+              ramdisk     : auto
+              resolution  : 1080x2400
+              block       : # empty, automatic searching for location
+              version     : 1.0
+              supersu     : auto
+              modules     : 1
+              slot_device : 1
+              versions:
+                - android    : thirteen
+                  linux      : 5.4
+                  description: Poco X5 Pro 5G for LineageOS / Android 13
+                  author     : Dein Name
+                  source     : 'git clone https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git -b main'
+                  features   : [HID, Injection, RTL8812AU, RTL8814AU, RTL8188EUS, MT7601U, ATH9K, Internal_BT]
+          EOF
+          cat kernels/devices.yml
+
+      - name: Clone Scarlet - Basis für redwood
         run: |
           rm -rf kernel
           git clone --depth 1 --branch main https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel
@@ -37,7 +69,7 @@ jobs:
           $CLANG_BIN --version
           $(dirname $CLANG_BIN)/ld.lld --version
 
-      - name: Add RTL8812AU / RTL8814AU Treiber - für 5.4 gemacht
+      - name: Add RTL8812AU Treiber
         run: |
           cd kernel
           git clone --depth 1 https://github.com/morrownr/8812au-20210629.git drivers/net/wireless/rtl8812au
@@ -52,9 +84,8 @@ jobs:
           t = t.replace(old, new)
           p.write_text(t)
           "
-          grep -n "M=\$(shell pwd).*modules" drivers/net/wireless/rtl8812au/Makefile | head -5
 
-      - name: Defconfig - NetHunter Features an
+      - name: Defconfig redwood NetHunter
         run: |
           cd kernel
           export ARCH=arm64
@@ -75,12 +106,13 @@ jobs:
           fi
           make O=out olddefconfig
           ./scripts/config --file out/.config -d CONFIG_SCHED_DEBUG -e CONFIG_SCHEDSTATS
-          ./scripts/config --file out/.config -e CONFIG_USB_HID -e CONFIG_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_HIDDEV
           ./scripts/config --file out/.config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL
+          ./scripts/config --file out/.config -e CONFIG_USB_HID -e CONFIG_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_HIDDEV
           ./scripts/config --file out/.config -e CONFIG_CPU_FREQ_GOV_PERFORMANCE -e CONFIG_CPU_FREQ_GOV_POWERSAVE -e CONFIG_CPU_FREQ_GOV_USERSPACE -e CONFIG_CPU_FREQ_GOV_ONDEMAND -e CONFIG_CPU_FREQ_GOV_CONSERVATIVE -e CONFIG_CPU_FREQ_GOV_SCHEDUTIL
           make O=out olddefconfig
+          grep -E "PACKET|CFG80211|USB_HID" out/.config | head -20
 
-      - name: Build Kernel
+      - name: Build Kernel redwood
         run: |
           cd kernel
           export ARCH=arm64
@@ -108,7 +140,7 @@ jobs:
           find out -name "8812au.ko" | head
           ls -lh drivers/net/wireless/rtl8812au/8812au.ko || ls -lh out/drivers/net/wireless/rtl8812au/8812au.ko || echo "KEIN KO GEBAUT"
 
-      - name: Package AnyKernel3 - Xiaomi Poco X5 Pro 5G aka Redwood
+      - name: Package AnyKernel3 - redwood
         run: |
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git anykernel
           cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
@@ -119,12 +151,12 @@ jobs:
           ### AnyKernel3 Ramdisk Mod Script
           ## osm0sis @ xda-developers
           properties() { '
-          kernel.string=Xiaomi Poco X5 Pro 5G aka Redwood
+          kernel.string=NetHunter kernel for Poco X5 Pro 5G
           kernel.revision=1.0
-          kernel.made=Redwood Nethunter Build
+          kernel.made=Dein Name @ NetHunter
           anykernel3.made=osm0sis @ xda-developers
           kernel.compiler=Neutron clang 24.0.0
-          message.word=Thank you for installing Redwood Nethunter Kernel
+          message.word=Thank you for installing NetHunter kernel for Poco X5 Pro 5G
           do.devicecheck=1
           do.cleanup=1
           device.name1=redwood
@@ -135,7 +167,7 @@ jobs:
           supported.vendorpatchlevels=
           '; } # end properties
           BLOCK=boot;
-          IS_SLOT_DEVICE=auto;
+          IS_SLOT_DEVICE=1;
           NO_BLOCK_DISPLAY=1;
           . tools/ak3-core.sh;
           dump_boot;
@@ -145,12 +177,12 @@ jobs:
           split_boot;
           flash_boot;
           EOF
-          zip -r9 ../Redwood-Android13-Nethunter.zip . -x ".git*"
+          zip -r9 ../NetHunter-Redwood-Poco-X5-Pro.zip . -x ".git*"
           cd ..
-          ls -lh Redwood-Android13-Nethunter.zip
+          ls -lh NetHunter-Redwood-Poco-X5-Pro.zip
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: Redwood-Android13-Nethunter
-          path: Redwood-Android13-Nethunter.zip
+          name: NetHunter-Redwood-Poco-X5-Pro
+          path: NetHunter-Redwood-Poco-X5-Pro.zip
