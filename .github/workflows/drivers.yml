@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
 jobs:
   build-drivers:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
@@ -75,8 +75,12 @@ jobs:
           export PATH=$CLANG_DIR:$PATH
           export KVER=$(make O=out -s kernelrelease)
           echo "KVER=$KVER"
-          make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="-Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" modules
-          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="-Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" modules
+          # FIX: Neutron Clang kennt -Wno-enum-int-mismatch nicht -> aus Makefile loeschen
+          sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8812au/Makefile || true
+          sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8188eus/Makefile || true
+          grep -r "enum-int-mismatch" drivers/net/wireless/rtl8812au/ drivers/net/wireless/rtl8188eus/ || echo "enum-int-mismatch entfernt"
+          make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="-Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" modules
+          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="-Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" modules
           find . -name "8812au.ko" | head
           find . -name "8188eu.ko" | head
           ls -lh drivers/net/wireless/rtl8812au/8812au.ko
