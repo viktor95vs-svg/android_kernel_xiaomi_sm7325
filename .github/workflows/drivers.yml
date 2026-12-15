@@ -36,7 +36,7 @@ jobs:
           git clone --depth 1 https://github.com/aircrack-ng/rtl8188eus.git drivers/net/wireless/rtl8188eus
           ls drivers/net/wireless/rtl8812au | head -5
           ls drivers/net/wireless/rtl8188eus | head -5
-      - name: Defconfig - nur um die Header zu bauen
+      - name: Defconfig + Header bauen
         run: |
           cd kernel
           export ARCH=arm64
@@ -51,7 +51,8 @@ jobs:
           make O=out olddefconfig
           ./scripts/config --file out/.config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
           make O=out olddefconfig
-          make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" Image.gz modules_prepare
+          make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" Image.gz
+          make O=out CC=clang LD=ld.lld prepare || make O=out CC=clang prepare
           ls out/include/generated/autoconf.h
           echo "HEADER OK"
       - name: Build 8812AU + 8188EUS
@@ -63,18 +64,14 @@ jobs:
           export PATH=$CLANG_DIR:$PATH
           export KVER=$(make O=out -s kernelrelease)
           echo "KVER=$KVER"
-          make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD O=$PWD/out modules
-          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD O=$PWD/out modules
-          find . -name "8812au.ko" | head
-          find . -name "8188eu.ko" | head
-          ls -lh out/drivers/net/wireless/rtl8812au/8812au.ko || ls -lh drivers/net/wireless/rtl8812au/8812au.ko
-          ls -lh out/drivers/net/wireless/rtl8188eus/8188eu.ko || ls -lh drivers/net/wireless/rtl8188eus/8188eu.ko
+          make O=out CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump M=drivers/net/wireless/rtl8812au modules
+          make O=out CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump M=drivers/net/wireless/rtl8188eus modules
+          find out -name "8812au.ko" | head
+          find out -name "8188eu.ko" | head
       - name: Upload Treiber
         uses: actions/upload-artifact@v4
         with:
           name: Redwood-Drivers-8812AU-8188EUS
           path: |
             kernel/out/drivers/net/wireless/rtl8812au/8812au.ko
-            kernel/drivers/net/wireless/rtl8812au/8812au.ko
             kernel/out/drivers/net/wireless/rtl8188eus/8188eu.ko
-            kernel/drivers/net/wireless/rtl8188eus/8188eu.ko
