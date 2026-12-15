@@ -10,10 +10,6 @@ jobs:
         run: |
           sudo apt update
           sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd
-      - name: Clone Scarlet
-        run: |
-          rm -rf kernel
-          git clone --depth 1 --branch main https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel
       - name: Setup Neutron Clang 24
         run: |
           mkdir -p clang-tool
@@ -26,17 +22,14 @@ jobs:
           CLANG_BIN=$(realpath $CLANG_BIN)
           echo "CLANG_DIR=$(dirname $CLANG_BIN)" >> $GITHUB_ENV
           echo "$(dirname $CLANG_BIN)" >> $GITHUB_PATH
-          $CLANG_BIN --version
-      - name: Treiber klonen
+      - name: Treiber in drivers/net/wireless/ klonen
         run: |
-          cd kernel
           rm -rf drivers/net/wireless/rtl8812au
           git clone --depth 1 https://github.com/morrownr/8812au-20210820.git drivers/net/wireless/rtl8812au
           rm -rf drivers/net/wireless/rtl8188eus
           git clone --depth 1 https://github.com/aircrack-ng/rtl8188eus.git drivers/net/wireless/rtl8188eus
-      - name: Defconfig + Kernel bauen
+      - name: Kernel bauen - im Root
         run: |
-          cd kernel
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
@@ -50,69 +43,53 @@ jobs:
           ./scripts/config --file out/.config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
           make O=out olddefconfig
           make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" Image.gz
-          echo "KERNEL OK"
-      - name: Header vorbereiten
-        run: |
-          cd kernel
-          export ARCH=arm64
-          export LLVM=1
-          export LLVM_IAS=1
-          export PATH=$CLANG_DIR:$PATH
           cp out/.config .config
           make olddefconfig
           make CC=clang LD=ld.lld prepare
-          echo "HEADER OK"
-      - name: Build 8812AU + 8188EUS - static inline Fix
+      - name: Treiber bauen - static inline Fix
         run: |
-          cd kernel
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:$PATH
           export KVER=$(make O=out -s kernelrelease)
-          echo "KVER=$KVER"
-          # GCC Flag die Clang nicht kennt raus
           sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8812au/Makefile || true
           sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8188eus/Makefile || true
-          # --- STATIC INLINE FIX NEU ---
+          sed -i 's/_RTL88812A_SRESET_H_/_RTL8812A_SRESET_H_/g' drivers/net/wireless/rtl8812au/include/rtl8812a_sreset.h || true
           python3 << 'PYEOF'
           import pathlib, re
-          base = pathlib.Path("drivers/net/wireless/rtl8188eus")
-          for p in base.rglob("*.h"):
-              txt = p.read_text(errors="ignore")
-              orig = txt
-              # u8 is_multicast_mac_addr(...) { -> static inline u8 is_multicast_mac_addr(...) {
-              txt = re.sub(r'(?m)^(?!\s*static\s+inline\s+)(u8\s+is_multicast_mac_addr\s*\()', r'static inline \1', txt)
-              txt = re.sub(r'(?m)^(?!\s*static\s+inline\s+)(u8\s+is_zero_mac_addr\s*\()', r'static inline \1', txt)
-              txt = re.sub(r'(?m)^(?!\s*static\s+inline\s+)(int\s+is_multicast_mac_addr\s*\()', r'static inline \1', txt)
-              txt = re.sub(r'(?m)^(?!\s*static\s+inline\s+)(int\s+is_zero_mac_addr\s*\()', r'static inline \1', txt)
-              # Auch mit Zeilenumbruch: "u8\nis_multicast..."
-              txt = re.sub(r'(?m)^(?!\s*static\s+inline\s+)(u8\s*\n\s*is_multicast_mac_addr\s*\()', r'static inline \1', txt)
-              txt = re.sub(r'(?m)^(?!\s*static\s+inline\s+)(u8\s*\n\s*is_zero_mac_addr\s*\()', r'static inline \1', txt)
-              if txt != orig:
-                  p.write_text(txt)
-                  print(f"patched {p}")
-          for p in base.rglob("*.c"):
-              txt = p.read_text(errors="ignore")
-              orig = txt
-              # Falls die Funktion in .c definiert ist und nicht static ist, auch static inline machen
-              txt = re.sub(r'(?m)^(?!\s*static\s+inline\s+)(u8\s+is_multicast_mac_addr\s*\(.*\)\s*\{)', r'static inline \1 {', txt)
-              txt = re.sub(r'(?m)^(?!\s*static\s+inline\s+)(u8\s+is_zero_mac_addr\s*\(.*\)\s*\{)', r'static inline \1 {', txt)
-              if txt != orig:
-                  p.write_text(txt)
-                  print(f"patched {p}")
-          print("static inline fix done")
+          p = pathlib.Path("drivers/net/wireless/rtl8188eus/include/ieee80211.h")
+          txt = p.read_text(errors="ignore")
+          txt = re.sub(r'(?m)^\s*#define\s+is_multicast_mac_addr\(Addr\).*$', '', txt)
+          txt = re.sub(r'(?m)^\s*#define\s+is_zero_mac_addr\(Addr\).*$', '', txt)
+          txt = txt.replace("extern __inline int is_multicast_mac_addr", "static inline int is_multicast_mac_addr")
+          txt = txt.replace("extern __inline int is_zero_mac_addr", "static inline int is_zero_mac_addr")
+          p.write_text(txt)
+          print("ieee80211.h fixed")
           PYEOF
-          grep -rn "is_multicast_mac_addr\|is_zero_mac_addr" drivers/net/wireless/rtl8188eus/include/ | head -20
-          COMMON_FLAGS="-fcommon -Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch"
+          COMMON_FLAGS="-fcommon -fgnu89-inline -Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch"
           make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" modules
           make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" modules
-          ls -lh drivers/net/wireless/rtl8812au/8812au.ko
-          ls -lh drivers/net/wireless/rtl8188eus/8188eu.ko
-      - name: Upload Treiber
+          ls -lh drivers/net/wireless/rtl8812au/8812au.ko drivers/net/wireless/rtl8188eus/8188eu.ko
+      - name: AnyKernel3 Packen
+        run: |
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          cp out/arch/arm64/boot/Image.gz AnyKernel3/Image.gz
+          mkdir -p AnyKernel3/modules
+          cp drivers/net/wireless/rtl8812au/8812au.ko AnyKernel3/modules/
+          cp drivers/net/wireless/rtl8188eus/8188eu.ko AnyKernel3/modules/
+          cd AnyKernel3
+          sed -i 's/device.name1=.*/device.name1=redwood/' anykernel.sh || true
+          sed -i 's/block=.*/block=auto/' anykernel.sh || true
+          sed -i 's/is_slot_device=.*/is_slot_device=1;/' anykernel.sh || true
+          zip -r9 ../Redwood-AnyKernel3-8812AU-8188EUS.zip * -x .git* README.md *placeholder
+          cd ..
+          ls -lh Redwood-AnyKernel3-8812AU-8188EUS.zip
+      - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: Redwood-Drivers-8812AU-8188EUS
+          name: Redwood-AnyKernel3-8812AU-8188EUS
           path: |
-            kernel/drivers/net/wireless/rtl8812au/8812au.ko
-            kernel/drivers/net/wireless/rtl8188eus/8188eu.ko
+            Redwood-AnyKernel3-8812AU-8188EUS.zip
+            drivers/net/wireless/rtl8812au/8812au.ko
+            drivers/net/wireless/rtl8188eus/8188eu.ko
