@@ -51,6 +51,15 @@ jobs:
           sed -i '/\.owner = THIS_MODULE,/d' drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c
           grep -n "proc_ops\|proc_read" drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c | head -20
           grep -n "\.owner" drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c | head -20 || echo "KEIN OWNER MEHR - GUT"
+          # FIX Log 17: Kbuild für direkten Kernel-Build, damit MODPOST nicht 0 sagt
+          cat > drivers/net/wireless/rtl8812au/Kbuild <<'EOF'
+          include $(src)/Makefile
+          obj-m := 8812au.o
+          8812au-y := $(88XXau-y)
+          ccflags-y += -I$(src)/include -I$(src)/hal/phydm -I$(src)/platform
+          ccflags-y += -DCONFIG_LITTLE_ENDIAN -DCONFIG_IOCTL_CFG80211 -DCONFIG_CONCURRENT_MODE
+          EOF
+          cat drivers/net/wireless/rtl8812au/Kbuild
 
       - name: Defconfig Lineage QGKI Redwood
         run: |
@@ -102,9 +111,11 @@ jobs:
           export PATH=$CLANG_DIR:$PATH
           export KVER=$(make O=out -s kernelrelease)
           echo "KVER=$KVER"
-          make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD/out modules
+          # FIX Log 17: direkt über Kbuild bauen, nicht über Wrapper
+          make O=out M=$PWD/drivers/net/wireless/rtl8812au ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump modules
+          find out -name "8812au.ko" | head
           find . -name "8812au.ko" | head
-          ls -lh drivers/net/wireless/rtl8812au/8812au.ko || echo "KEIN KO GEBAUT"
+          ls -lh out/drivers/net/wireless/rtl8812au/8812au.ko || ls -lh drivers/net/wireless/rtl8812au/8812au.ko || echo "KEIN KO GEBAUT"
 
       - name: Package AnyKernel3 - exakt wie Scarlet
         run: |
