@@ -51,13 +51,11 @@ jobs:
           sed -i '/\.owner = THIS_MODULE,/d' drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c
           grep -n "proc_ops\|proc_read" drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c | head -20
           grep -n "\.owner" drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c | head -20 || echo "KEIN OWNER MEHR - GUT"
-          # FIX Log 19: Kbuild OHNE extra -D, Original-Makefile macht die Config selber
-          cat > drivers/net/wireless/rtl8812au/Kbuild <<'EOF'
-          include $(src)/Makefile
-          obj-m := 8812au.o
-          8812au-y := $(88XXau-y)
-          EOF
-          cat drivers/net/wireless/rtl8812au/Kbuild
+          # FIX Log 20: KEIN Kbuild mehr - Treiber-Makefile an O=out anpassen
+          rm -f drivers/net/wireless/rtl8812au/Kbuild
+          grep -n "MAKE.*-C.*KSRC" drivers/net/wireless/rtl8812au/Makefile | head -20
+          sed -i 's|$(MAKE) -C $(KSRC)|$(MAKE) -C $(KSRC) O=$(KSRC)/out|g' drivers/net/wireless/rtl8812au/Makefile
+          grep -n "MAKE.*-C.*KSRC" drivers/net/wireless/rtl8812au/Makefile | head -20
 
       - name: Defconfig Lineage QGKI Redwood
         run: |
@@ -109,10 +107,11 @@ jobs:
           export PATH=$CLANG_DIR:$PATH
           export KVER=$(make O=out -s kernelrelease)
           echo "KVER=$KVER"
-          make O=out M=$PWD/drivers/net/wireless/rtl8812au ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump modules
-          find out -name "8812au.ko" | head
+          # FIX Log 20: Wrapper-Build mit KSRC=Kernel-Source, O=out wird jetzt im Makefile mitgegeben
+          make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD modules
           find . -name "8812au.ko" | head
-          ls -lh out/drivers/net/wireless/rtl8812au/8812au.ko || ls -lh drivers/net/wireless/rtl8812au/8812au.ko || echo "KEIN KO GEBAUT"
+          find out -name "8812au.ko" | head
+          ls -lh drivers/net/wireless/rtl8812au/8812au.ko || ls -lh out/drivers/net/wireless/rtl8812au/8812au.ko || echo "KEIN KO GEBAUT"
 
       - name: Package AnyKernel3 - exakt wie Scarlet
         run: |
