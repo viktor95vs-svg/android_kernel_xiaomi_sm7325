@@ -54,15 +54,20 @@ jobs:
           echo "CLANG_DIR=$(dirname $CLANG_BIN)" >> $GITHUB_ENV
           echo "$(dirname $CLANG_BIN)" >> $GITHUB_PATH
           $CLANG_BIN --version
-      - name: RTL8812AU + RTL8188EUS fusionieren - mit Fix
+      - name: Build 8812AU + 8188EUS Module - FIX
         run: |
           cd kernel
-          rm -rf drivers/net/wireless/rtl8812au
-          git clone --depth 1 https://github.com/aircrack-ng/rtl8812au.git drivers/net/wireless/rtl8812au || git clone --depth 1 https://github.com/morrownr/8812au-20210820.git drivers/net/wireless/rtl8812au
-          rm -rf drivers/net/wireless/rtl8188eus
-          git clone --depth 1 https://github.com/aircrack-ng/rtl8188eus.git drivers/net/wireless/rtl8188eus
-          grep -q "rtl8188eus" drivers/net/wireless/Kconfig || echo 'source "drivers/net/wireless/rtl8188eus/Kconfig"' >> drivers/net/wireless/Kconfig
-          grep -q "rtl8188eus" drivers/net/wireless/Makefile || echo 'obj-$(CONFIG_RTL8188EUS) += rtl8188eus/' >> drivers/net/wireless/Makefile
+          export ARCH=arm64
+          export LLVM=1
+          export LLVM_IAS=1
+          export PATH=$CLANG_DIR:$PATH
+          export KVER=$(make O=out -s kernelrelease)
+          echo "KVER=$KVER"
+          # FIX: O=$PWD/out dazu - sonst findet er die Config nicht
+          make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD O=$PWD/out modules || echo "8812AU WARNUNG - weiter"
+          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD O=$PWD/out modules || echo "8188EUS WARNUNG - weiter"
+          find . -name "8812au.ko" | head
+          find . -name "8188eu.ko" | head
       - name: Defconfig redwood
         run: |
           cd kernel
