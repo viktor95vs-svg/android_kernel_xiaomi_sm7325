@@ -1,4 +1,4 @@
-name: Scarlet-Redwood-RTL8812AU-Lineage13
+name: Redwood-Android13-Nethunter
 on:
   workflow_dispatch:
 jobs:
@@ -12,14 +12,12 @@ jobs:
           sudo apt update
           sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd
 
-      - name: Clone Scarlet
+      - name: Clone Scarlet - Basis
         run: |
           rm -rf kernel
           git clone --depth 1 --branch main https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel
           cd kernel
           git log --oneline -3
-          ls arch/arm64/configs/ | head -n 100
-          ls arch/arm64/configs/vendor/ | head -n 100
 
       - name: Setup Neutron Clang 24
         run: |
@@ -39,32 +37,30 @@ jobs:
           $CLANG_BIN --version
           $(dirname $CLANG_BIN)/ld.lld --version
 
-      - name: Add RTL8812AU driver
+      - name: Add RTL8812AU / RTL8814AU Treiber - für 5.4 gemacht
         run: |
           cd kernel
-          git clone --depth 1 https://github.com/aircrack-ng/rtl8812au.git drivers/net/wireless/rtl8812au
+          git clone --depth 1 https://github.com/morrownr/8812au-20210629.git drivers/net/wireless/rtl8812au
           ls drivers/net/wireless/rtl8812au | head -20
-          # Fix für Scarlet 5.4 mit zurückportiertem proc_ops
-          sed -i 's/struct file_operations/struct proc_ops/g' drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c
-          sed -i 's/\.read =/.proc_read =/g; s/\.write =/.proc_write =/g; s/\.open =/.proc_open =/g; s/\.release =/.proc_release =/g; s/\.llseek =/.proc_lseek =/g' drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c
-          # FIX Log 15: proc_ops hat kein .owner Feld - Zeilen löschen
-          sed -i '/\.owner = THIS_MODULE,/d' drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c
-          grep -n "proc_ops\|proc_read" drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c | head -20
-          grep -n "\.owner" drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c | head -20 || echo "KEIN OWNER MEHR - GUT"
-          # FIX Log 20: KEIN Kbuild mehr - Treiber-Makefile an O=out anpassen
-          rm -f drivers/net/wireless/rtl8812au/Kbuild
-          grep -n "MAKE.*-C.*KSRC" drivers/net/wireless/rtl8812au/Makefile | head -20
-          sed -i 's|$(MAKE) -C $(KSRC)|$(MAKE) -C $(KSRC) O=$(KSRC)/out|g' drivers/net/wireless/rtl8812au/Makefile
-          grep -n "MAKE.*-C.*KSRC" drivers/net/wireless/rtl8812au/Makefile | head -20
+          python3 -c "
+          import pathlib
+          p = pathlib.Path('drivers/net/wireless/rtl8812au/Makefile')
+          t = p.read_text()
+          old = '-C \$(KSRC) M=\$(shell pwd)  modules'
+          new = '-C \$(KSRC) M=\$(shell pwd) O=\$(KSRC)/out modules'
+          print('PATCH GEFUNDEN:', old in t)
+          t = t.replace(old, new)
+          p.write_text(t)
+          "
+          grep -n "M=\$(shell pwd).*modules" drivers/net/wireless/rtl8812au/Makefile | head -5
 
-      - name: Defconfig Lineage QGKI Redwood
+      - name: Defconfig - NetHunter Features an
         run: |
           cd kernel
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:$PATH
-          clang --version
           if [ -f arch/arm64/configs/vendor/xiaomi-qgki_defconfig ]; then
             make O=out vendor/xiaomi-qgki_defconfig
           elif [ -f arch/arm64/configs/xiaomi-qgki_defconfig ]; then
@@ -79,8 +75,10 @@ jobs:
           fi
           make O=out olddefconfig
           ./scripts/config --file out/.config -d CONFIG_SCHED_DEBUG -e CONFIG_SCHEDSTATS
+          ./scripts/config --file out/.config -e CONFIG_USB_HID -e CONFIG_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_HIDDEV
+          ./scripts/config --file out/.config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL
+          ./scripts/config --file out/.config -e CONFIG_CPU_FREQ_GOV_PERFORMANCE -e CONFIG_CPU_FREQ_GOV_POWERSAVE -e CONFIG_CPU_FREQ_GOV_USERSPACE -e CONFIG_CPU_FREQ_GOV_ONDEMAND -e CONFIG_CPU_FREQ_GOV_CONSERVATIVE -e CONFIG_CPU_FREQ_GOV_SCHEDUTIL
           make O=out olddefconfig
-          grep -E "SCHEDSTATS|SCHED_DEBUG" out/.config || true
 
       - name: Build Kernel
         run: |
@@ -91,10 +89,8 @@ jobs:
           export PATH=$CLANG_DIR:$PATH
           make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" Image.gz dtbs
           ls -lh out/arch/arm64/boot/Image.gz
-          find out/arch/arm64/boot/dts -name "*.dtb" | head -20
           DTB=$(find out/arch/arm64/boot/dts -name "yupik.dtb" | head -1)
           if [ -z "$DTB" ]; then DTB=$(find out/arch/arm64/boot/dts -name "*.dtb" | head -1); fi
-          echo "DTB=$DTB"
           cat out/arch/arm64/boot/Image.gz "$DTB" > out/arch/arm64/boot/Image.gz-dtb
           ls -lh out/arch/arm64/boot/Image.gz-dtb
 
@@ -107,13 +103,12 @@ jobs:
           export PATH=$CLANG_DIR:$PATH
           export KVER=$(make O=out -s kernelrelease)
           echo "KVER=$KVER"
-          # FIX Log 20: Wrapper-Build mit KSRC=Kernel-Source, O=out wird jetzt im Makefile mitgegeben
           make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD modules
           find . -name "8812au.ko" | head
           find out -name "8812au.ko" | head
           ls -lh drivers/net/wireless/rtl8812au/8812au.ko || ls -lh out/drivers/net/wireless/rtl8812au/8812au.ko || echo "KEIN KO GEBAUT"
 
-      - name: Package AnyKernel3 - exakt wie Scarlet
+      - name: Package AnyKernel3 - Xiaomi Poco X5 Pro 5G aka Redwood
         run: |
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git anykernel
           cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
@@ -124,12 +119,12 @@ jobs:
           ### AnyKernel3 Ramdisk Mod Script
           ## osm0sis @ xda-developers
           properties() { '
-          kernel.string=Scarlet
-          kernel.revision=5.4
-          kernel.made=Tashar @ Atom-X-Devs
+          kernel.string=Xiaomi Poco X5 Pro 5G aka Redwood
+          kernel.revision=1.0
+          kernel.made=Redwood Nethunter Build
           anykernel3.made=osm0sis @ xda-developers
           kernel.compiler=Neutron clang 24.0.0
-          message.word=Thank you for installing Scarlet
+          message.word=Thank you for installing Redwood Nethunter Kernel
           do.devicecheck=1
           do.cleanup=1
           device.name1=redwood
@@ -150,12 +145,12 @@ jobs:
           split_boot;
           flash_boot;
           EOF
-          zip -r9 ../Scarlet-Redwood-RTL8812AU-Lineage13.zip . -x ".git*"
+          zip -r9 ../Redwood-Android13-Nethunter.zip . -x ".git*"
           cd ..
-          ls -lh Scarlet-Redwood-RTL8812AU-Lineage13.zip
+          ls -lh Redwood-Android13-Nethunter.zip
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: Scarlet-Redwood-RTL8812AU-Lineage13
-          path: Scarlet-Redwood-RTL8812AU-Lineage13.zip
+          name: Redwood-Android13-Nethunter
+          path: Redwood-Android13-Nethunter.zip
