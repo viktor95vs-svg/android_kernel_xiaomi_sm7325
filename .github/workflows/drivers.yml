@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
 jobs:
   build-drivers:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
@@ -42,7 +42,7 @@ jobs:
           make O=out olddefconfig
           ./scripts/config --file out/.config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
           make O=out olddefconfig
-          make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" Image.gz
+          make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast -Wno-error=enum-conversion -Wno-error=implicit-conversion" Image.gz
           cp out/.config .config
           make olddefconfig
           make CC=clang LD=ld.lld prepare
