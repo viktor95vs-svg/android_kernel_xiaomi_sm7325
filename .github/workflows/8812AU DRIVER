@@ -1,0 +1,3 @@
+- name: Get 8812au driver
+  run: |
+    git clone -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
