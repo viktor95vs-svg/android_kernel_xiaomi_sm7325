@@ -6,10 +6,12 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+
       - name: Install deps
         run: |
           sudo apt update
           sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd
+
       - name: Setup Neutron Clang 24
         run: |
           mkdir -p clang-tool
@@ -22,13 +24,15 @@ jobs:
           CLANG_BIN=$(realpath $CLANG_BIN)
           echo "CLANG_DIR=$(dirname $CLANG_BIN)" >> $GITHUB_ENV
           echo "$(dirname $CLANG_BIN)" >> $GITHUB_PATH
-      - name: Treiber in drivers/net/wireless/ klonen
+
+      - name: Treiber klonen
         run: |
           rm -rf drivers/net/wireless/rtl8812au
           git clone --depth 1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
           rm -rf drivers/net/wireless/rtl8188eus
           git clone --depth 1 https://github.com/aircrack-ng/rtl8188eus.git drivers/net/wireless/rtl8188eus
-      - name: Kernel bauen - im Root ohne O=out
+
+      - name: Kernel bauen
         run: |
           export ARCH=arm64
           export LLVM=1
@@ -42,17 +46,18 @@ jobs:
           make olddefconfig
           ./scripts/config --file .config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
           make olddefconfig
-          make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
           make CC=clang LD=ld.lld prepare
           make CC=clang LD=ld.lld modules_prepare
-      - name: Treiber bauen - Treiber-eigenes Makefile
+          make CC=clang LD=ld.lld -j1 kernel/sched/walt/trace.o || true
+          make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
+
+      - name: Treiber bauen
         run: |
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:$PATH
           export KVER=$(make -s kernelrelease)
-          echo "KVER=$KVER KSRC=$PWD"
           sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8812au/Makefile || true
           sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8188eus/Makefile || true
           sed -i 's/_RTL88812A_SRESET_H_/_RTL8812A_SRESET_H_/g' drivers/net/wireless/rtl8812au/include/rtl8812a_sreset.h || true
@@ -65,7 +70,6 @@ jobs:
           txt = txt.replace("extern __inline int is_multicast_mac_addr", "static inline int is_multicast_mac_addr")
           txt = txt.replace("extern __inline int is_zero_mac_addr", "static inline int is_zero_mac_addr")
           p.write_text(txt)
-          print("ieee80211.h fixed")
           for drv in ["drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c", "drivers/net/wireless/rtl8188eus/os_dep/linux/rtw_proc.c"]:
               pp = pathlib.Path(drv)
               if pp.exists():
@@ -78,7 +82,6 @@ jobs:
                   t = t.replace(".llseek =", ".proc_lseek =")
                   t = re.sub(r'.*\.owner\s*=\s*THIS_MODULE,.*\n', '', t)
                   pp.write_text(t)
-                  print(f"proc_ops fixed {drv}")
           PYEOF
           COMMON_FLAGS="-fcommon -fgnu89-inline -Wno-error -Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-incompatible-pointer-types -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch"
           cd drivers/net/wireless/rtl8812au
@@ -88,6 +91,7 @@ jobs:
           make ARCH=arm64 LLVM=1 KSRC=$PWD/../../.. KVER=$KVER KCFLAGS="$COMMON_FLAGS" CC=clang LD=ld.lld
           cd ../../..
           ls -lh drivers/net/wireless/rtl8812au/8812au.ko drivers/net/wireless/rtl8188eus/8188eu.ko
+
       - name: AnyKernel3 Packen
         run: |
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
@@ -102,6 +106,7 @@ jobs:
           zip -r9 ../Redwood-AnyKernel3-8812AU-8188EUS.zip * -x .git* README.md *placeholder
           cd ..
           ls -lh Redwood-AnyKernel3-8812AU-8188EUS.zip
+
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
