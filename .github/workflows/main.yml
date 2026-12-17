@@ -7,10 +7,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
+        shell: bash
         run: |
           sudo apt update
           sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd clang llvm lld
       - name: Setup Neutron Clang 24
+        shell: bash
         run: |
           set +e
           mkdir -p clang-tool
@@ -19,17 +21,14 @@ jobs:
           bash antman -S || true
           bash antman --patch=glibc || true
           cd ..
-          CLANG_BIN="$PWD/clang-tool/bin/clang-24"
-          echo "Gefunden: $CLANG_BIN"
-          ls -lh "$CLANG_BIN" || true
           CLANG_DIR="$PWD/clang-tool/bin"
           echo "CLANG_DIR=$CLANG_DIR" >> $GITHUB_ENV
           echo "$CLANG_DIR" >> $GITHUB_PATH
-          ls -lh $CLANG_DIR/ld.lld || true
-          $CLANG_DIR/ld.lld --version || true
           $CLANG_DIR/clang --version || true
-      - name: Kernel vorbereiten - STATIC + STATIC INLINE
+      - name: Kernel vorbereiten - FINAL
+        shell: bash
         run: |
+          #!/bin/bash
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
@@ -40,32 +39,27 @@ jobs:
           if [ -f arch/arm64/configs/vendor/redwood.config ]; then cat arch/arm64/configs/vendor/redwood.config >> .config
           elif [ -f arch/arm64/configs/redwood.config ]; then cat arch/arm64/configs/redwood.config >> .config; fi
           make olddefconfig
-          # STATIC: Keine Module mehr, alles fest einbauen
+          # STATIC
           ./scripts/config --file .config -d CONFIG_MODULES -d CONFIG_MODULE_UNLOAD -d CONFIG_MODVERSIONS -d CONFIG_MODULE_SRCVERSION_ALL -d CONFIG_MODULE_SIG || true
           ./scripts/config --file .config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
           sed -i 's/=m$/=y/' .config || true
+          # RMNET AUS - damit rmnet_trace gar nicht mehr gebaut wird
+          ./scripts/config --file .config -d CONFIG_RMNET -d CONFIG_RMNET_DATA -d CONFIG_RMNET_TRACE || true
+          sed -i 's/CONFIG_RMNET.*=y/CONFIG_RMNET=n/' .config || true
+          sed -i 's/CONFIG_RMNET.*=m/CONFIG_RMNET=n/' .config || true
           make olddefconfig
-          # STATIC INLINE VERSUCH: rmnet Trace als leere static inline Funktionen, dann braucht Clang die Datei nicht mehr
-          echo "--- rmnet_trace.h vorher ---"
-          grep -n "TRACE_INCLUDE" techpack/datarmnet/core/rmnet_trace.h | head -20 || true
-          # 1. Kopier-Trick wie vorher, falls es doch gebraucht wird
-          for f in $(find drivers techpack kernel -type f \( -name "*trace*.h" -o -name "*Trace*.h" \)); do
-            cp "$f" include/trace/ 2>/dev/null || true
-          done
-          # 2. Static inline: Trace in rmnet_handlers.c abschalten, indem wir TRACE_INCLUDE_FILE leer machen
-          # Wir patchen define_trace.h NICHT, wir patchen nur rmnet_trace.h: TRACE_INCLUDE_PATH auf echten Pfad
-          sed -i "s|#define TRACE_INCLUDE_PATH .*|#define TRACE_INCLUDE_PATH techpack/datarmnet/core|" techpack/datarmnet/core/rmnet_trace.h || true
-          echo "--- rmnet_trace.h nachher ---"
-          grep -n "TRACE_INCLUDE" techpack/datarmnet/core/rmnet_trace.h | head -20 || true
-          ls -lh include/trace/*rmnet* || true
+          # Backup: Alle Trace-Header nach include/trace kopieren
+          for f in $(find drivers techpack kernel -type f \( -name "*trace*.h" -o -name "*Trace*.h" \)); do cp "$f" include/trace/ 2>/dev/null || true; done
+          grep -i "CONFIG_RMNET" .config || true
           make CC=clang LD=ld.lld prepare || true
-      - name: Kernel bauen - STATIC
+      - name: Kernel bauen - FINAL
+        shell: bash
         run: |
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:/usr/bin:$PATH
-          make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
+          make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-I$PWD -I$PWD/include/trace -Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
           ls -lh arch/arm64/boot/Image.gz
       - name: Kernel hochladen fuer build.yml
         uses: actions/upload-artifact@v4
