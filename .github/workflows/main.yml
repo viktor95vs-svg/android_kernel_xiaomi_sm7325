@@ -3,27 +3,37 @@ on:
   workflow_dispatch:
 jobs:
   build-drivers:
-    runs-on: ubuntu-22.04
+    runs-on: macos-26-xlarge
     steps:
       - uses: actions/checkout@v4
 
       - name: Install deps
         run: |
           sudo apt update
-          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd
+          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd clang llvm lld
 
       - name: Setup Neutron Clang 24
         run: |
+          set +e
           mkdir -p clang-tool
           cd clang-tool
           curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
-          bash antman -S
+          bash antman -S || true
           bash antman --patch=glibc || true
-          CLANG_BIN=$(find . $HOME -type f -name "clang" 2>/dev/null | head -1)
-          if [ -z "$CLANG_BIN" ]; then CLANG_BIN=$(find . $HOME -type f -name "clang-*" 2>/dev/null | head -1); fi
-          CLANG_BIN=$(realpath $CLANG_BIN)
-          echo "CLANG_DIR=$(dirname $CLANG_BIN)" >> $GITHUB_ENV
-          echo "$(dirname $CLANG_BIN)" >> $GITHUB_PATH
+          cd ..
+          CLANG_BIN=$(find clang-tool $HOME -type f -name "clang" 2>/dev/null | head -1)
+          if [ -n "$CLANG_BIN" ]; then
+            CLANG_BIN=$(realpath "$CLANG_BIN")
+            echo "CLANG_DIR=$(dirname $CLANG_BIN)" >> $GITHUB_ENV
+            echo "$(dirname $CLANG_BIN)" >> $GITHUB_PATH
+            echo "Neutron Clang gefunden: $CLANG_BIN"
+          else
+            echo "Neutron nicht gefunden, nehme System-Clang"
+            echo "CLANG_DIR=/usr/bin" >> $GITHUB_ENV
+          fi
+          which clang || true
+          clang --version || true
+          ls -lh clang-tool/ || true
 
       - name: Treiber klonen
         run: |
