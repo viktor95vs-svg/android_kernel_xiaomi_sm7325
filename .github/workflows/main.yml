@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
 jobs:
   build-kernel:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
@@ -19,7 +19,6 @@ jobs:
           bash antman -S || true
           bash antman --patch=glibc || true
           cd ..
-          # FIX 1 von dir: Genau die Datei in bin/ nehmen, nicht irgendwas mit clang*
           CLANG_BIN="$PWD/clang-tool/bin/clang-24"
           echo "Gefunden: $CLANG_BIN"
           ls -lh "$CLANG_BIN" || true
@@ -28,6 +27,7 @@ jobs:
           echo "$CLANG_DIR" >> $GITHUB_PATH
           ls -lh $CLANG_DIR/ld.lld || true
           $CLANG_DIR/ld.lld --version || true
+          $CLANG_DIR/clang --version || true
       - name: Kernel vorbereiten
         run: |
           export ARCH=arm64
@@ -42,10 +42,10 @@ jobs:
           make olddefconfig
           ./scripts/config --file .config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
           make olddefconfig
+          # FIX WALT TRACE: Clang soll trace.h im eigenen Ordner suchen
+          echo 'CFLAGS_trace.o := -I$(src)' >> kernel/sched/walt/Makefile
+          cat kernel/sched/walt/Makefile
           make CC=clang LD=ld.lld prepare || true
-          # FIX 2 von dir: || true dazu, damit es nicht bei modules_prepare abbricht
-          make CC=clang LD=ld.lld modules_prepare || true
-          make CC=clang LD=ld.lld -j1 kernel/sched/walt/trace.o || true
       - name: Kernel bauen
         run: |
           export ARCH=arm64
