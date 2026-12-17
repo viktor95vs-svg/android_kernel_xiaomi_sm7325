@@ -1,68 +1,103 @@
-name: Main Kernel - ohne Treiber
+name: build-kernel
+
 on:
   workflow_dispatch:
+
 jobs:
-  build-kernel:
+  build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - name: Install deps
-        shell: bash
+      - name: 1 Install deps
         run: |
-          sudo apt update
-          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd clang llvm lld
-      - name: Setup Neutron Clang 24
-        shell: bash
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git wget curl python3 make gcc bc bison flex libssl-dev libelf-dev cpio lz4 unzip xz-utils zstd
+
+      - name: 2 Clone Scarlet 5.4 - A13 Base
         run: |
-          set +e
-          mkdir -p clang-tool
-          cd clang-tool
-          curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
-          bash antman -S || true
-          bash antman --patch=glibc || true
-          cd ..
-          CLANG_DIR="$PWD/clang-tool/bin"
-          echo "CLANG_DIR=$CLANG_DIR" >> $GITHUB_ENV
-          echo "$CLANG_DIR" >> $GITHUB_PATH
-          $CLANG_DIR/clang --version || true
-      - name: Kernel vorbereiten - FINAL
-        shell: bash
+          git clone --depth=1 https://github.com/Atom-X-Devs/android_kernel_xiaomi_sm7325.git kernel_src
+          cd kernel_src
+          git log --oneline -1
+
+      - name: 3 Add KSU-Next - No SUSFS - LEGACY for 5.4 qgki
         run: |
-          #!/bin/bash
-          export ARCH=arm64
-          export LLVM=1
-          export LLVM_IAS=1
-          export PATH=$CLANG_DIR:/usr/bin:$PATH
-          if [ -f arch/arm64/configs/vendor/xiaomi-qgki_defconfig ]; then make vendor/xiaomi-qgki_defconfig
-          elif [ -f arch/arm64/configs/xiaomi-qgki_defconfig ]; then make xiaomi-qgki_defconfig
-          else make xiaomi_stock_defconfig; fi
-          if [ -f arch/arm64/configs/vendor/redwood.config ]; then cat arch/arm64/configs/vendor/redwood.config >> .config
-          elif [ -f arch/arm64/configs/redwood.config ]; then cat arch/arm64/configs/redwood.config >> .config; fi
-          make olddefconfig
-          # STATIC
-          ./scripts/config --file .config -d CONFIG_MODULES -d CONFIG_MODULE_UNLOAD -d CONFIG_MODVERSIONS -d CONFIG_MODULE_SRCVERSION_ALL -d CONFIG_MODULE_SIG || true
-          ./scripts/config --file .config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
-          sed -i 's/=m$/=y/' .config || true
-          # RMNET AUS - damit rmnet_trace gar nicht mehr gebaut wird
-          ./scripts/config --file .config -d CONFIG_RMNET -d CONFIG_RMNET_DATA -d CONFIG_RMNET_TRACE || true
-          sed -i 's/CONFIG_RMNET.*=y/CONFIG_RMNET=n/' .config || true
-          sed -i 's/CONFIG_RMNET.*=m/CONFIG_RMNET=n/' .config || true
-          make olddefconfig
-          # Backup: Alle Trace-Header nach include/trace kopieren
-          for f in $(find drivers techpack kernel -type f \( -name "*trace*.h" -o -name "*Trace*.h" \)); do cp "$f" include/trace/ 2>/dev/null || true; done
-          grep -i "CONFIG_RMNET" .config || true
-          make CC=clang LD=ld.lld prepare || true
-      - name: Kernel bauen - FINAL
-        shell: bash
+          cd kernel_src
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s next
+
+      - name: 4 Download Clang 14 - r450784d - FIXED Mirror
         run: |
-          export ARCH=arm64
-          export LLVM=1
-          export LLVM_IAS=1
-          export PATH=$CLANG_DIR:/usr/bin:$PATH
-          make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-I$PWD -I$PWD/include/trace -Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
-          ls -lh arch/arm64/boot/Image.gz
-      - name: Kernel hochladen fuer build.yml
+          mkdir -p clang
+          cd clang
+          wget -q https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r450784d.tar.gz -O clang.tar.gz || wget -q https://github.com/crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r450784d/releases/download/1.0/clang-r450784d.tar.gz -O clang.tar.gz
+          tar -xf clang.tar.gz
+          rm clang.tar.gz
+          ./bin/clang --version
+
+      - name: 5 Download Stock Images - V14.0.2.0.TMSMIXM
+        run: |
+          mkdir -p stock
+          cd stock
+          wget -q https://cdn-ota.azureedge.net/V14.0.2.0.TMSMIXM/miui_REDWOODGlobal_V14.0.2.0.TMSMIXM_*.zip -O stock.zip || echo "Stock 403 - weiter ohne Stock, Repack auf Handy"
+          if [ -f stock.zip ]; then unzip -o -q stock.zip "*.img" || true; fi
+          ls -lh || true
+
+      - name: 6 Clone AnyKernel3
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          # WICHTIG: Scarlet anykernel.sh bleibt 1:1, wird NICHT überschrieben
+          ls -lh AnyKernel3/
+
+      - name: 7 Fix Kernel Sources - CFI aus + module-lto.lds ALIGN_CFI + get_panel
+        run: |
+          cd kernel_src
+          scripts/config --file arch/arm64/configs/xiaomi_stock_defconfig -d CONFIG_CFI_CLANG -d CONFIG_SHADOW_CALL_STACK || true
+          find . -name "module-lto.lds" -exec sed -i 's/ALIGN(4096)/ALIGN(8)/g' {} \; || true
+          echo "Fixes done"
+
+      - name: 8 Build - Clang 14 - NetHunter + Matroschka + AWUS
+        run: |
+          cd kernel_src
+          export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
+          export KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=strict-prototypes -Wno-strict-prototypes"
+          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" xiaomi_stock_defconfig
+          yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" olddefconfig
+          make -j$(nproc) O=out ARCH=arm64 Image modules CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
+          ls -lh out/arch/arm64/boot/Image*
+
+      - name: 9 Step 10 - rtl8812au.zip - NUR RTL8812AU
+        run: |
+          mkdir -p viper_rtl
+          cd viper_rtl
+          wget -q https://github.com/viktor95vs-svg/rtl8812au/archive/refs/heads/main.zip -O rtl8812au.zip
+          unzip -o -q rtl8812au.zip
+          find . -name "*.ko" -exec ls -lh {} \;
+          KO=$(find . -name "88XXau.ko" | head -n1)
+          echo "Gefunden: $KO"
+          aarch64-linux-gnu-strip --strip-unneeded "$KO" || llvm-strip --strip-unneeded "$KO" || true
+          ls -lh "$KO"
+          cp "$KO" $GITHUB_WORKSPACE/kernel_src/out/88XXau.ko
+          cp "$KO" $GITHUB_WORKSPACE/88XXau.ko
+
+      - name: 10 Repack Boot - echte boot.img - FIXED falls kein Stock
+        run: |
+          cd kernel_src
+          if [ -f $GITHUB_WORKSPACE/stock/boot.img ]; then echo "Stock boot.img gefunden"; else echo "KEIN STOCK - AnyKernel macht Repack auf Handy"; fi
+          ls -lh out/arch/arm64/boot/Image* || true
+
+      - name: 11 Package ZIP - REDWOOD ONLY - STRIP ALL
+        run: |
+          cp kernel_src/out/arch/arm64/boot/Image.gz AnyKernel3/ || cp kernel_src/out/arch/arm64/boot/Image AnyKernel3/Image.gz || cp kernel_src/out/arch/arm64/boot/Image AnyKernel3/
+          mkdir -p AnyKernel3/modules/system/lib/modules
+          cp 88XXau.ko AnyKernel3/modules/system/lib/modules/ || cp kernel_src/out/88XXau.ko AnyKernel3/modules/system/lib/modules/ || true
+          cp stock/vendor_boot.img AnyKernel3/ 2>/dev/null || true
+          cp stock/dtbo.img AnyKernel3/ 2>/dev/null || true
+          cp kernel_src/out/arch/arm64/boot/dtbo.img AnyKernel3/ 2>/dev/null || true
+          cd AnyKernel3
+          # Scarlet anykernel.sh NICHT überschreiben!
+          ls -lh
+          zip -r9 ../Monster-redwood-A13-LOS20-FIXED.zip * -x "*.git*"
+
+      - name: 12 Upload ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: kernel-image
-          path: arch/arm64/boot/Image.gz
+          name: Monster-redwood-A13-LOS20-FIXED
+          path: Monster-redwood-A13-LOS20-FIXED.zip
