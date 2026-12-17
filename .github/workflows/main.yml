@@ -1,46 +1,15 @@
-name: NetHunter-Redwood-Poco-X5-Pro
+name: Drivers-8812AU-8188EUS-Redwood
 on:
   workflow_dispatch:
 jobs:
-  build:
-    runs-on: ubuntu-22.04
+  build-drivers:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
         run: |
           sudo apt update
           sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd
-      - name: devices.yml erstellen
-        run: |
-          mkdir -p kernels
-          cat > kernels/devices.yml <<'EOF'
-          redwood:
-            images :
-              rootfs      : full
-            kernels:
-              kernelstring: NetHunter kernel for Poco X5 Pro 5G
-              devicenames : redwood
-              arch        : arm64
-              ramdisk     : auto
-              resolution  : 1080x2400
-              block       : # empty, automatic searching for location
-              version     : 1.0
-              supersu     : auto
-              modules     : 1
-              slot_device : 1
-              versions:
-                - android    : thirteen
-                  linux      : 5.4
-                  description: Poco X5 Pro 5G for LineageOS / Android 13
-                  author     : Dein Name
-                  source     : 'git clone https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git -b main'
-                  features   : [HID, Injection, RTL8812AU, RTL8814AU, RTL8188EUS, MT7601U, ATH9K, Internal_BT]
-          EOF
-          cat kernels/devices.yml
-      - name: Clone Scarlet
-        run: |
-          rm -rf kernel
-          git clone --depth 1 --branch main https://github.com/Atom-X-Devs/scarlet_xiaomi_sm7325.git kernel
       - name: Setup Neutron Clang 24
         run: |
           mkdir -p clang-tool
@@ -53,24 +22,14 @@ jobs:
           CLANG_BIN=$(realpath $CLANG_BIN)
           echo "CLANG_DIR=$(dirname $CLANG_BIN)" >> $GITHUB_ENV
           echo "$(dirname $CLANG_BIN)" >> $GITHUB_PATH
-          $CLANG_BIN --version
-      - name: Build 8812AU + 8188EUS Module - FIX
+      - name: Treiber in drivers/net/wireless/ klonen
         run: |
-          cd kernel
-          export ARCH=arm64
-          export LLVM=1
-          export LLVM_IAS=1
-          export PATH=$CLANG_DIR:$PATH
-          export KVER=$(make O=out -s kernelrelease)
-          echo "KVER=$KVER"
-          # FIX: O=$PWD/out dazu - sonst findet er die Config nicht
-          make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD O=$PWD/out modules || echo "8812AU WARNUNG - weiter"
-          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD O=$PWD/out modules || echo "8188EUS WARNUNG - weiter"
-          find . -name "8812au.ko" | head
-          find . -name "8188eu.ko" | head
-      - name: Defconfig redwood
+          rm -rf drivers/net/wireless/rtl8812au
+          git clone --depth 1 https://github.com/morrownr/8812au-20210820.git drivers/net/wireless/rtl8812au
+          rm -rf drivers/net/wireless/rtl8188eus
+          git clone --depth 1 https://github.com/aircrack-ng/rtl8188eus.git drivers/net/wireless/rtl8188eus
+      - name: Kernel bauen - im Root
         run: |
-          cd kernel
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
@@ -81,78 +40,70 @@ jobs:
           if [ -f arch/arm64/configs/vendor/redwood.config ]; then cat arch/arm64/configs/vendor/redwood.config >> out/.config
           elif [ -f arch/arm64/configs/redwood.config ]; then cat arch/arm64/configs/redwood.config >> out/.config; fi
           make O=out olddefconfig
-          ./scripts/config --file out/.config -d CONFIG_SCHED_DEBUG -e CONFIG_SCHEDSTATS
-          ./scripts/config --file out/.config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL
-          ./scripts/config --file out/.config -e CONFIG_USB_HID -e CONFIG_HID -e CONFIG_HID_GENERIC -e CONFIG_USB_HIDDEV
-          ./scripts/config --file out/.config -e CONFIG_CPU_FREQ_GOV_PERFORMANCE -e CONFIG_CPU_FREQ_GOV_POWERSAVE -e CONFIG_CPU_FREQ_GOV_USERSPACE -e CONFIG_CPU_FREQ_GOV_ONDEMAND -e CONFIG_CPU_FREQ_GOV_CONSERVATIVE -e CONFIG_CPU_FREQ_GOV_SCHEDUTIL
-          ./scripts/config --file out/.config -m CONFIG_RTL8812AU -m CONFIG_RTL8188EUS
+          ./scripts/config --file out/.config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
           make O=out olddefconfig
-      - name: Build Kernel redwood
+          make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast -Wno-error=enum-conversion -Wno-error=implicit-conversion" Image.gz
+          cp out/.config .config
+          make olddefconfig
+          make CC=clang LD=ld.lld prepare
+      - name: Treiber bauen - static inline + proc_ops Fix
         run: |
-          cd kernel
-          export ARCH=arm64
-          export LLVM=1
-          export LLVM_IAS=1
-          export PATH=$CLANG_DIR:$PATH
-          make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch" Image.gz dtbs
-          DTB=$(find out/arch/arm64/boot/dts -name "yupik.dtb" | head -1)
-          if [ -z "$DTB" ]; then DTB=$(find out/arch/arm64/boot/dts -name "*.dtb" | head -1); fi
-          cat out/arch/arm64/boot/Image.gz "$DTB" > out/arch/arm64/boot/Image.gz-dtb
-      - name: Build 8812AU + 8188EUS Module
-        run: |
-          cd kernel
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:$PATH
           export KVER=$(make O=out -s kernelrelease)
-          make -C drivers/net/wireless/rtl8812au ARCH=arm64 KVER=$KVER KSRC=$PWD modules
-          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 KVER=$KVER KSRC=$PWD O=$PWD/out modules
-          find . -name "8812au.ko" | head
-          find . -name "8188eu.ko" | head
-      - name: Package AnyKernel3 - redwood
+          sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8812au/Makefile || true
+          sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8188eus/Makefile || true
+          sed -i 's/_RTL88812A_SRESET_H_/_RTL8812A_SRESET_H_/g' drivers/net/wireless/rtl8812au/include/rtl8812a_sreset.h || true
+          python3 << 'PYEOF'
+          import pathlib, re
+          # 1. 8188eus duplicate symbol Fix
+          p = pathlib.Path("drivers/net/wireless/rtl8188eus/include/ieee80211.h")
+          txt = p.read_text(errors="ignore")
+          txt = re.sub(r'(?m)^\s*#define\s+is_multicast_mac_addr\(Addr\).*$', '', txt)
+          txt = re.sub(r'(?m)^\s*#define\s+is_zero_mac_addr\(Addr\).*$', '', txt)
+          txt = txt.replace("extern __inline int is_multicast_mac_addr", "static inline int is_multicast_mac_addr")
+          txt = txt.replace("extern __inline int is_zero_mac_addr", "static inline int is_zero_mac_addr")
+          p.write_text(txt)
+          print("ieee80211.h fixed")
+          # 2. proc_ops Fix fuer 8812au + 8188eus - file_operations -> proc_ops
+          for drv in ["drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c", "drivers/net/wireless/rtl8188eus/os_dep/linux/rtw_proc.c"]:
+              pp = pathlib.Path(drv)
+              if pp.exists():
+                  t = pp.read_text(errors="ignore")
+                  t = t.replace("struct file_operations", "struct proc_ops")
+                  t = t.replace(".read =", ".proc_read =")
+                  t = t.replace(".write =", ".proc_write =")
+                  t = t.replace(".open =", ".proc_open =")
+                  t = t.replace(".release =", ".proc_release =")
+                  t = t.replace(".llseek =", ".proc_lseek =")
+                  pp.write_text(t)
+                  print(f"proc_ops fixed {drv}")
+          PYEOF
+          COMMON_FLAGS="-fcommon -fgnu89-inline -Wno-error -Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-incompatible-pointer-types -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch"
+          make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" modules
+          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" modules
+          ls -lh drivers/net/wireless/rtl8812au/8812au.ko drivers/net/wireless/rtl8188eus/8188eu.ko
+      - name: AnyKernel3 Packen
         run: |
-          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git anykernel
-          cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
-          find kernel -name "8812au.ko" -exec cp {} anykernel/ \; || true
-          find kernel -name "8188eu.ko" -exec cp {} anykernel/ \; || true
-          ls -lh anykernel/*.ko
-          cd anykernel
-          cat > anykernel.sh <<'EOF'
-          ### AnyKernel3 Ramdisk Mod Script
-          ## osm0sis @ xda-developers
-          properties() { '
-          kernel.string=NetHunter kernel for Poco X5 Pro 5G
-          kernel.revision=1.0
-          kernel.made=Dein Name @ NetHunter
-          anykernel3.made=osm0sis @ xda-developers
-          kernel.compiler=Neutron clang 24.0.0
-          message.word=Thank you for installing NetHunter kernel for Poco X5 Pro 5G
-          do.devicecheck=1
-          do.cleanup=1
-          device.name1=redwood
-          device.name2=redwoodin
-          device.name3=lisa
-          supported.versions=12-17
-          supported.patchlevels=
-          supported.vendorpatchlevels=
-          '; } # end properties
-          BLOCK=boot;
-          IS_SLOT_DEVICE=1;
-          NO_BLOCK_DISPLAY=1;
-          . tools/ak3-core.sh;
-          dump_boot;
-          write_boot;
-          BLOCK=vendor_boot
-          reset_ak;
-          split_boot;
-          flash_boot;
-          EOF
-          zip -r9 ../NetHunter-Redwood-Poco-X5-Pro.zip . -x ".git*"
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          cp out/arch/arm64/boot/Image.gz AnyKernel3/Image.gz
+          mkdir -p AnyKernel3/modules
+          cp drivers/net/wireless/rtl8812au/8812au.ko AnyKernel3/modules/
+          cp drivers/net/wireless/rtl8188eus/8188eu.ko AnyKernel3/modules/
+          cd AnyKernel3
+          sed -i 's/device.name1=.*/device.name1=redwood/' anykernel.sh || true
+          sed -i 's/block=.*/block=auto/' anykernel.sh || true
+          sed -i 's/is_slot_device=.*/is_slot_device=1;/' anykernel.sh || true
+          zip -r9 ../Redwood-AnyKernel3-8812AU-8188EUS.zip * -x .git* README.md *placeholder
           cd ..
-          ls -lh NetHunter-Redwood-Poco-X5-Pro.zip
+          ls -lh Redwood-AnyKernel3-8812AU-8188EUS.zip
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: NetHunter-Redwood-Poco-X5-Pro
-          path: NetHunter-Redwood-Poco-X5-Pro.zip
+          name: Redwood-AnyKernel3-8812AU-8188EUS
+          path: |
+            Redwood-AnyKernel3-8812AU-8188EUS.zip
+            drivers/net/wireless/rtl8812au/8812au.ko
+            drivers/net/wireless/rtl8188eus/8188eu.ko
