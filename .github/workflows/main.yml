@@ -28,31 +28,31 @@ jobs:
           git clone --depth 1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
           rm -rf drivers/net/wireless/rtl8188eus
           git clone --depth 1 https://github.com/aircrack-ng/rtl8188eus.git drivers/net/wireless/rtl8188eus
-      - name: Kernel bauen - im Root
+      - name: Kernel bauen - im Root ohne O=out
         run: |
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:$PATH
-          if [ -f arch/arm64/configs/vendor/xiaomi-qgki_defconfig ]; then make O=out vendor/xiaomi-qgki_defconfig
-          elif [ -f arch/arm64/configs/xiaomi-qgki_defconfig ]; then make O=out xiaomi-qgki_defconfig
-          else make O=out xiaomi_stock_defconfig; fi
-          if [ -f arch/arm64/configs/vendor/redwood.config ]; then cat arch/arm64/configs/vendor/redwood.config >> out/.config
-          elif [ -f arch/arm64/configs/redwood.config ]; then cat arch/arm64/configs/redwood.config >> out/.config; fi
-          make O=out olddefconfig
-          ./scripts/config --file out/.config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
-          make O=out olddefconfig
-          make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
-          cp out/.config .config
+          if [ -f arch/arm64/configs/vendor/xiaomi-qgki_defconfig ]; then make vendor/xiaomi-qgki_defconfig
+          elif [ -f arch/arm64/configs/xiaomi-qgki_defconfig ]; then make xiaomi-qgki_defconfig
+          else make xiaomi_stock_defconfig; fi
+          if [ -f arch/arm64/configs/vendor/redwood.config ]; then cat arch/arm64/configs/vendor/redwood.config >> .config
+          elif [ -f arch/arm64/configs/redwood.config ]; then cat arch/arm64/configs/redwood.config >> .config; fi
           make olddefconfig
+          ./scripts/config --file .config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
+          make olddefconfig
+          make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
           make CC=clang LD=ld.lld prepare
-      - name: Treiber bauen - static inline + proc_ops Fix
+          make CC=clang LD=ld.lld modules_prepare
+      - name: Treiber bauen - Treiber-eigenes Makefile
         run: |
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:$PATH
-          export KVER=$(make O=out -s kernelrelease)
+          export KVER=$(make -s kernelrelease)
+          echo "KVER=$KVER KSRC=$PWD"
           sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8812au/Makefile || true
           sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8188eus/Makefile || true
           sed -i 's/_RTL88812A_SRESET_H_/_RTL8812A_SRESET_H_/g' drivers/net/wireless/rtl8812au/include/rtl8812a_sreset.h || true
@@ -81,16 +81,20 @@ jobs:
                   print(f"proc_ops fixed {drv}")
           PYEOF
           COMMON_FLAGS="-fcommon -fgnu89-inline -Wno-error -Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-incompatible-pointer-types -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch"
-          make -C . O=out M=drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KCFLAGS="$COMMON_FLAGS" modules
-          make -C . O=out M=drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KCFLAGS="$COMMON_FLAGS" modules
-          ls -lh out/drivers/net/wireless/rtl8812au/8812au.ko out/drivers/net/wireless/rtl8188eus/8188eu.ko
+          cd drivers/net/wireless/rtl8812au
+          make ARCH=arm64 LLVM=1 KSRC=$PWD/../../.. KVER=$KVER KCFLAGS="$COMMON_FLAGS" CC=clang LD=ld.lld
+          cd ../../..
+          cd drivers/net/wireless/rtl8188eus
+          make ARCH=arm64 LLVM=1 KSRC=$PWD/../../.. KVER=$KVER KCFLAGS="$COMMON_FLAGS" CC=clang LD=ld.lld
+          cd ../../..
+          ls -lh drivers/net/wireless/rtl8812au/8812au.ko drivers/net/wireless/rtl8188eus/8188eu.ko
       - name: AnyKernel3 Packen
         run: |
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
-          cp out/arch/arm64/boot/Image.gz AnyKernel3/Image.gz
+          cp arch/arm64/boot/Image.gz AnyKernel3/Image.gz
           mkdir -p AnyKernel3/modules
-          cp out/drivers/net/wireless/rtl8812au/8812au.ko AnyKernel3/modules/
-          cp out/drivers/net/wireless/rtl8188eus/8188eu.ko AnyKernel3/modules/
+          cp drivers/net/wireless/rtl8812au/8812au.ko AnyKernel3/modules/
+          cp drivers/net/wireless/rtl8188eus/8188eu.ko AnyKernel3/modules/
           cd AnyKernel3
           sed -i 's/device.name1=.*/device.name1=redwood/' anykernel.sh || true
           sed -i 's/block=.*/block=auto/' anykernel.sh || true
@@ -104,5 +108,5 @@ jobs:
           name: Redwood-AnyKernel3-8812AU-8188EUS
           path: |
             Redwood-AnyKernel3-8812AU-8188EUS.zip
-            out/drivers/net/wireless/rtl8812au/8812au.ko
-            out/drivers/net/wireless/rtl8188eus/8188eu.ko
+            drivers/net/wireless/rtl8812au/8812au.ko
+            drivers/net/wireless/rtl8188eus/8188eu.ko
