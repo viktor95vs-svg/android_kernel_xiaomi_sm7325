@@ -25,11 +25,6 @@ jobs:
       - name: Treiber in drivers/net/wireless/ klonen
         run: |
           rm -rf drivers/net/wireless/rtl8812au
-          rm -rf drivers/net/wireless/rtl8812au
-          git clone --depth 1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
-      - name: Treiber in drivers/net/wireless/ klonen
-        run: |
-          rm -rf drivers/net/wireless/rtl8812au
           git clone --depth 1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
           rm -rf drivers/net/wireless/rtl8188eus
           git clone --depth 1 https://github.com/aircrack-ng/rtl8188eus.git drivers/net/wireless/rtl8188eus
@@ -81,6 +76,7 @@ jobs:
                   t = t.replace(".open =", ".proc_open =")
                   t = t.replace(".release =", ".proc_release =")
                   t = t.replace(".llseek =", ".proc_lseek =")
+                  t = re.sub(r'.*\.owner\s*=\s*THIS_MODULE,.*\n', '', t)
                   pp.write_text(t)
                   print(f"proc_ops fixed {drv}")
           PYEOF
