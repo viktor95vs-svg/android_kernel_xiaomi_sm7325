@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
 jobs:
   build-kernel:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
@@ -28,7 +28,7 @@ jobs:
           ls -lh $CLANG_DIR/ld.lld || true
           $CLANG_DIR/ld.lld --version || true
           $CLANG_DIR/clang --version || true
-      - name: Kernel vorbereiten - STATIC
+      - name: Kernel vorbereiten - STATIC + STATIC INLINE
         run: |
           export ARCH=arm64
           export LLVM=1
@@ -45,12 +45,19 @@ jobs:
           ./scripts/config --file .config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
           sed -i 's/=m$/=y/' .config || true
           make olddefconfig
-          # TRACE-FIX NEU V3 - Kopier-Trick: Alle Trace-Header nach include/trace/ kopieren, da sucht Clang!
+          # STATIC INLINE VERSUCH: rmnet Trace als leere static inline Funktionen, dann braucht Clang die Datei nicht mehr
+          echo "--- rmnet_trace.h vorher ---"
+          grep -n "TRACE_INCLUDE" techpack/datarmnet/core/rmnet_trace.h | head -20 || true
+          # 1. Kopier-Trick wie vorher, falls es doch gebraucht wird
           for f in $(find drivers techpack kernel -type f \( -name "*trace*.h" -o -name "*Trace*.h" \)); do
             cp "$f" include/trace/ 2>/dev/null || true
-            echo "Copy: $f"
           done
-          ls -lh include/trace/*rmnet* include/trace/*hid-trace* || true
+          # 2. Static inline: Trace in rmnet_handlers.c abschalten, indem wir TRACE_INCLUDE_FILE leer machen
+          # Wir patchen define_trace.h NICHT, wir patchen nur rmnet_trace.h: TRACE_INCLUDE_PATH auf echten Pfad
+          sed -i "s|#define TRACE_INCLUDE_PATH .*|#define TRACE_INCLUDE_PATH techpack/datarmnet/core|" techpack/datarmnet/core/rmnet_trace.h || true
+          echo "--- rmnet_trace.h nachher ---"
+          grep -n "TRACE_INCLUDE" techpack/datarmnet/core/rmnet_trace.h | head -20 || true
+          ls -lh include/trace/*rmnet* || true
           make CC=clang LD=ld.lld prepare || true
       - name: Kernel bauen - STATIC
         run: |
