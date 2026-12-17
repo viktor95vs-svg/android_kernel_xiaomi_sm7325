@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
 jobs:
   build-drivers:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
@@ -42,7 +42,7 @@ jobs:
           make O=out olddefconfig
           ./scripts/config --file out/.config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
           make O=out olddefconfig
-          make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast -Wno-error=enum-conversion -Wno-error=implicit-conversion" Image.gz
+          make O=out -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
           cp out/.config .config
           make olddefconfig
           make CC=clang LD=ld.lld prepare
@@ -58,7 +58,6 @@ jobs:
           sed -i 's/_RTL88812A_SRESET_H_/_RTL8812A_SRESET_H_/g' drivers/net/wireless/rtl8812au/include/rtl8812a_sreset.h || true
           python3 << 'PYEOF'
           import pathlib, re
-          # 1. 8188eus duplicate symbol Fix
           p = pathlib.Path("drivers/net/wireless/rtl8188eus/include/ieee80211.h")
           txt = p.read_text(errors="ignore")
           txt = re.sub(r'(?m)^\s*#define\s+is_multicast_mac_addr\(Addr\).*$', '', txt)
@@ -67,7 +66,6 @@ jobs:
           txt = txt.replace("extern __inline int is_zero_mac_addr", "static inline int is_zero_mac_addr")
           p.write_text(txt)
           print("ieee80211.h fixed")
-          # 2. proc_ops Fix fuer 8812au + 8188eus - file_operations -> proc_ops
           for drv in ["drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c", "drivers/net/wireless/rtl8188eus/os_dep/linux/rtw_proc.c"]:
               pp = pathlib.Path(drv)
               if pp.exists():
