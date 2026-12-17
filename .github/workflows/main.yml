@@ -28,7 +28,7 @@ jobs:
           ls -lh $CLANG_DIR/ld.lld || true
           $CLANG_DIR/ld.lld --version || true
           $CLANG_DIR/clang --version || true
-      - name: Kernel vorbereiten
+      - name: Kernel vorbereiten - STATIC
         run: |
           export ARCH=arm64
           export LLVM=1
@@ -40,13 +40,21 @@ jobs:
           if [ -f arch/arm64/configs/vendor/redwood.config ]; then cat arch/arm64/configs/vendor/redwood.config >> .config
           elif [ -f arch/arm64/configs/redwood.config ]; then cat arch/arm64/configs/redwood.config >> .config; fi
           make olddefconfig
+          # STATIC: Keine Module mehr, alles fest einbauen
+          ./scripts/config --file .config -d CONFIG_MODULES -d CONFIG_MODULE_UNLOAD -d CONFIG_MODVERSIONS -d CONFIG_MODULE_SRCVERSION_ALL -d CONFIG_MODULE_SIG || true
           ./scripts/config --file .config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
+          # Alle =m zu =y machen -> static
+          sed -i 's/=m$/=y/' .config || true
           make olddefconfig
-          # FIX WALT TRACE: Clang soll trace.h im eigenen Ordner suchen
+          # TRACE-FIX FUER ALLE: Jeder Ordner mit trace*.h bekommt -I$(src)
+          for d in $(find drivers techpack -type f -name "trace*.h" -o -name "*_trace.h" | xargs -n1 dirname | sort -u); do
+            if [ -f "$d/Makefile" ]; then echo 'ccflags-y += -I$(src)' >> "$d/Makefile"; echo "Fix: $d"; fi
+          done
           echo 'CFLAGS_trace.o := -I$(src)' >> kernel/sched/walt/Makefile
-          cat kernel/sched/walt/Makefile
+          echo 'ccflags-y += -I$(src)' >> drivers/cpuidle/governors/Makefile
+          echo 'ccflags-y += -I$(src)' >> techpack/datarmnet/core/Makefile || true
           make CC=clang LD=ld.lld prepare || true
-      - name: Kernel bauen
+      - name: Kernel bauen - STATIC
         run: |
           export ARCH=arm64
           export LLVM=1
