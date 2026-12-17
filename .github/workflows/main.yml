@@ -1,8 +1,8 @@
-name: Redwood Monster Kernel A13
+name: Kernel Vorlage
 on:
   workflow_dispatch:
 jobs:
-  build-drivers:
+  build-kernel:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +19,6 @@ jobs:
           bash antman -S || true
           bash antman --patch=glibc || true
           cd ..
-          # FIX: clang-24 statt nur clang suchen!
           CLANG_BIN=$(find $PWD/clang-tool -type f -name "clang*" 2>/dev/null | head -1)
           echo "Gefunden: $CLANG_BIN"
           CLANG_BIN=$(realpath "$CLANG_BIN")
@@ -28,12 +27,6 @@ jobs:
           echo "$CLANG_DIR" >> $GITHUB_PATH
           ls -lh $CLANG_DIR/ld.lld || true
           $CLANG_DIR/ld.lld --version || true
-      - name: Treiber klonen
-        run: |
-          rm -rf drivers/net/wireless/rtl8812au
-          git clone --depth 1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
-          rm -rf drivers/net/wireless/rtl8188eus
-          git clone --depth 1 https://github.com/aircrack-ng/rtl8188eus.git drivers/net/wireless/rtl8188eus
       - name: Kernel vorbereiten
         run: |
           export ARCH=arm64
@@ -51,36 +44,6 @@ jobs:
           make CC=clang LD=ld.lld prepare
           make CC=clang LD=ld.lld modules_prepare
           make CC=clang LD=ld.lld -j1 kernel/sched/walt/trace.o || true
-      - name: Treiber bauen - wie in main.yml
-        run: |
-          export ARCH=arm64
-          export LLVM=1
-          export LLVM_IAS=1
-          export PATH=$CLANG_DIR:/usr/bin:$PATH
-          export KVER=$(make -s kernelrelease)
-          sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8812au/Makefile || true
-          sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8188eus/Makefile || true
-          sed -i 's/_RTL88812A_SRESET_H_/_RTL8812A_SRESET_H_/g' drivers/net/wireless/rtl8812au/include/rtl8812a_sreset.h || true
-          python3 << 'PYEOF'
-          import pathlib, re
-          for drv in ["drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c", "drivers/net/wireless/rtl8188eus/os_dep/linux/rtw_proc.c"]:
-              pp = pathlib.Path(drv)
-              if pp.exists():
-                  t = pp.read_text(errors="ignore")
-                  t = t.replace("struct file_operations", "struct proc_ops")
-                  t = t.replace(".read =", ".proc_read =")
-                  t = t.replace(".write =", ".proc_write =")
-                  t = t.replace(".open =", ".proc_open =")
-                  t = t.replace(".release =", ".proc_release =")
-                  t = t.replace(".llseek =", ".proc_lseek =")
-                  t = re.sub(r'.*\.owner\s*=\s*THIS_MODULE,.*\n', '', t)
-                  pp.write_text(t)
-          PYEOF
-          COMMON_FLAGS="-fcommon -fgnu89-inline -Wno-error -Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-incompatible-pointer-types -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch"
-          make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" CC=clang LD=ld.lld
-          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" CC=clang LD=ld.lld
-          cp drivers/net/wireless/rtl8812au/88XXau.ko drivers/net/wireless/rtl8812au/8812au.ko || true
-          ls -lh drivers/net/wireless/rtl8812au/8812au.ko drivers/net/wireless/rtl8188eus/8188eu.ko
       - name: Kernel bauen
         run: |
           export ARCH=arm64
@@ -89,25 +52,8 @@ jobs:
           export PATH=$CLANG_DIR:/usr/bin:$PATH
           make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
           ls -lh arch/arm64/boot/Image.gz
-      - name: AnyKernel3 Packen
-        run: |
-          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
-          cp arch/arm64/boot/Image.gz AnyKernel3/Image.gz
-          mkdir -p AnyKernel3/modules
-          cp drivers/net/wireless/rtl8812au/8812au.ko AnyKernel3/modules/
-          cp drivers/net/wireless/rtl8188eus/8188eu.ko AnyKernel3/modules/
-          cd AnyKernel3
-          sed -i 's/device.name1=.*/device.name1=redwood/' anykernel.sh || true
-          sed -i 's/block=.*/block=auto/' anykernel.sh || true
-          sed -i 's/is_slot_device=.*/is_slot_device=1;/' anykernel.sh || true
-          zip -r9 ../Redwood-AnyKernel3-8812AU-8188EUS.zip * -x .git* README.md *placeholder
-          cd ..
-          ls -lh Redwood-AnyKernel3-8812AU-8188EUS.zip
-      - name: Upload
+      - name: Kernel hochladen fuer build.yml
         uses: actions/upload-artifact@v4
         with:
-          name: Redwood-AnyKernel3-8812AU-8188EUS
-          path: |
-            Redwood-AnyKernel3-8812AU-8188EUS.zip
-            drivers/net/wireless/rtl8812au/8812au.ko
-            drivers/net/wireless/rtl8188eus/8188eu.ko
+          name: kernel-image
+          path: arch/arm64/boot/Image.gz
