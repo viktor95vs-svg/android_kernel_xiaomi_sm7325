@@ -3,15 +3,13 @@ on:
   workflow_dispatch:
 jobs:
   build-drivers:
-    runs-on: codespaces-prebuild
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
       - name: Install deps
         run: |
           sudo apt update
-          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd clang llvm lld
-
+          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd
       - name: Setup Neutron Clang 24
         run: |
           set +e
@@ -26,22 +24,15 @@ jobs:
             CLANG_BIN=$(realpath "$CLANG_BIN")
             echo "CLANG_DIR=$(dirname $CLANG_BIN)" >> $GITHUB_ENV
             echo "$(dirname $CLANG_BIN)" >> $GITHUB_PATH
-            echo "Neutron Clang gefunden: $CLANG_BIN"
           else
-            echo "Neutron nicht gefunden, nehme System-Clang"
             echo "CLANG_DIR=/usr/bin" >> $GITHUB_ENV
           fi
-          which clang || true
-          clang --version || true
-          ls -lh clang-tool/ || true
-
       - name: Treiber klonen
         run: |
           rm -rf drivers/net/wireless/rtl8812au
           git clone --depth 1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
           rm -rf drivers/net/wireless/rtl8188eus
           git clone --depth 1 https://github.com/aircrack-ng/rtl8188eus.git drivers/net/wireless/rtl8188eus
-
       - name: Kernel bauen
         run: |
           export ARCH=arm64
@@ -60,8 +51,7 @@ jobs:
           make CC=clang LD=ld.lld modules_prepare
           make CC=clang LD=ld.lld -j1 kernel/sched/walt/trace.o || true
           make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
-
-      - name: Treiber bauen
+      - name: Treiber bauen - OHNE static inline Fix, nur proc_ops
         run: |
           export ARCH=arm64
           export LLVM=1
@@ -73,13 +63,7 @@ jobs:
           sed -i 's/_RTL88812A_SRESET_H_/_RTL8812A_SRESET_H_/g' drivers/net/wireless/rtl8812au/include/rtl8812a_sreset.h || true
           python3 << 'PYEOF'
           import pathlib, re
-          p = pathlib.Path("drivers/net/wireless/rtl8188eus/include/ieee80211.h")
-          txt = p.read_text(errors="ignore")
-          txt = re.sub(r'(?m)^\s*#define\s+is_multicast_mac_addr\(Addr\).*$', '', txt)
-          txt = re.sub(r'(?m)^\s*#define\s+is_zero_mac_addr\(Addr\).*$', '', txt)
-          txt = txt.replace("extern __inline int is_multicast_mac_addr", "static inline int is_multicast_mac_addr")
-          txt = txt.replace("extern __inline int is_zero_mac_addr", "static inline int is_zero_mac_addr")
-          p.write_text(txt)
+          # NUR proc_ops Fix, KEIN static inline Fix mehr
           for drv in ["drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c", "drivers/net/wireless/rtl8188eus/os_dep/linux/rtw_proc.c"]:
               pp = pathlib.Path(drv)
               if pp.exists():
@@ -92,16 +76,15 @@ jobs:
                   t = t.replace(".llseek =", ".proc_lseek =")
                   t = re.sub(r'.*\.owner\s*=\s*THIS_MODULE,.*\n', '', t)
                   pp.write_text(t)
+                  print(f"proc_ops fixed {drv}")
           PYEOF
           COMMON_FLAGS="-fcommon -fgnu89-inline -Wno-error -Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-incompatible-pointer-types -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch"
-          cd drivers/net/wireless/rtl8812au
-          make ARCH=arm64 LLVM=1 KSRC=$PWD/../../.. KVER=$KVER KCFLAGS="$COMMON_FLAGS" CC=clang LD=ld.lld
-          cd ../../..
-          cd drivers/net/wireless/rtl8188eus
-          make ARCH=arm64 LLVM=1 KSRC=$PWD/../../.. KVER=$KVER KCFLAGS="$COMMON_FLAGS" CC=clang LD=ld.lld
-          cd ../../..
+          make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" modules
+          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" modules
+          ls -lh drivers/net/wireless/rtl8812au/
+          ls -lh drivers/net/wireless/rtl8188eus/
+          cp drivers/net/wireless/rtl8812au/88XXau.ko drivers/net/wireless/rtl8812au/8812au.ko || true
           ls -lh drivers/net/wireless/rtl8812au/8812au.ko drivers/net/wireless/rtl8188eus/8188eu.ko
-
       - name: AnyKernel3 Packen
         run: |
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
@@ -116,7 +99,6 @@ jobs:
           zip -r9 ../Redwood-AnyKernel3-8812AU-8188EUS.zip * -x .git* README.md *placeholder
           cd ..
           ls -lh Redwood-AnyKernel3-8812AU-8188EUS.zip
-
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
