@@ -1,4 +1,4 @@
-name: Drivers-8812AU-8188EUS-Redwood
+name: Redwood Monster Kernel A13
 on:
   workflow_dispatch:
 jobs:
