@@ -21,15 +21,15 @@ jobs:
           cd ..
           CLANG_BIN=$(find $PWD/clang-tool -type f -name "clang" 2>/dev/null | head -1)
           if [ -n "$CLANG_BIN" ]; then
-            CLANG_BIN=$(realpath "$CLANG_BIN")
-            CLANG_DIR=$(dirname "$CLANG_BIN")
-            echo "CLANG_DIR=$CLANG_DIR" >> $GITHUB_ENV
-            echo "$CLANG_DIR" >> $GITHUB_PATH
-            sudo ln -sf /usr/bin/ld.lld $CLANG_DIR/ld.lld || true
-            sudo ln -sf /usr/bin/ld.lld $CLANG_DIR/ld.lld-24 || true
-            echo "Clang gefunden: $CLANG_BIN"
+          CLANG_BIN=$(realpath "$CLANG_BIN")
+          CLANG_DIR=$(dirname "$CLANG_BIN")
+          echo "CLANG_DIR=$CLANG_DIR" >> $GITHUB_ENV
+          echo "$CLANG_DIR" >> $GITHUB_PATH
+          ls -lh $CLANG_DIR/ld* || true
+          $CLANG_DIR/ld.lld --version || true
+          echo "Clang gefunden: $CLANG_BIN"
           else
-            echo "CLANG_DIR=/usr/bin" >> $GITHUB_ENV
+          echo "CLANG_DIR=/usr/bin" >> $GITHUB_ENV
           fi
           ls -lh $CLANG_DIR/ld* || true
           which ld.lld || true
