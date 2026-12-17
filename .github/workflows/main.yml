@@ -40,22 +40,17 @@ jobs:
           if [ -f arch/arm64/configs/vendor/redwood.config ]; then cat arch/arm64/configs/vendor/redwood.config >> .config
           elif [ -f arch/arm64/configs/redwood.config ]; then cat arch/arm64/configs/redwood.config >> .config; fi
           make olddefconfig
-          # STATIC: Keine Module mehr, alles fest einbauen
           ./scripts/config --file .config -d CONFIG_MODULES -d CONFIG_MODULE_UNLOAD -d CONFIG_MODVERSIONS -d CONFIG_MODULE_SRCVERSION_ALL -d CONFIG_MODULE_SIG || true
           ./scripts/config --file .config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
           sed -i 's/=m$/=y/' .config || true
           make olddefconfig
-          # TRACE-FIX FUER ALLE - JETZT RICHTIG: Auch mit Bindestrich hid-trace.h finden!
-          for d in $(find drivers techpack kernel -type f \( -name "*trace*.h" -o -name "*Trace*.h" \) | xargs -n1 dirname | sort -u); do
-            if [ -f "$d/Makefile" ]; then echo 'ccflags-y += -I$(src)' >> "$d/Makefile"; echo "Fix: $d"; fi
-          done
-          # Extra sicher fuer die 2 die jetzt noch rot waren:
-          echo 'ccflags-y += -I$(src)' >> drivers/hid/Makefile
-          echo 'CFLAGS_hid-trace.o := -I$(src)' >> drivers/hid/Makefile
-          echo 'ccflags-y += -I$(src)' >> techpack/datarmnet/core/Makefile
-          echo 'CFLAGS_rmnet_handlers.o := -I$(src)' >> techpack/datarmnet/core/Makefile || true
-          echo 'CFLAGS_trace.o := -I$(src)' >> kernel/sched/walt/Makefile
-          echo 'ccflags-y += -I$(src)' >> drivers/cpuidle/governors/Makefile
+          # TRACE-FIX FINAL: Alle Trace-Ordner als -I sammeln
+          TRACE_DIRS=$(find drivers techpack kernel -type f -name "*trace*.h" | xargs -n1 dirname | sort -u | sed "s|^|-I$PWD/|" | tr '\n' ' ')
+          echo "TRACE_DIRS=$TRACE_DIRS" >> $GITHUB_ENV
+          echo "Trace-Ordner: $TRACE_DIRS"
+          # Direkt in rmnet_trace.h nachschauen was da steht
+          grep -n "TRACE_INCLUDE" techpack/datarmnet/core/rmnet_trace.h || true
+          grep -n "TRACE_INCLUDE" drivers/hid/hid-trace.h || true
           make CC=clang LD=ld.lld prepare || true
       - name: Kernel bauen - STATIC
         run: |
@@ -63,7 +58,7 @@ jobs:
           export LLVM=1
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:/usr/bin:$PATH
-          make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
+          make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast $TRACE_DIRS" Image.gz
           ls -lh arch/arm64/boot/Image.gz
       - name: Kernel hochladen fuer build.yml
         uses: actions/upload-artifact@v4
