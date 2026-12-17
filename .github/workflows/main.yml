@@ -25,7 +25,12 @@ jobs:
       - name: Treiber in drivers/net/wireless/ klonen
         run: |
           rm -rf drivers/net/wireless/rtl8812au
-          git clone --depth 1 https://github.com/morrownr/8812au-20210820.git drivers/net/wireless/rtl8812au
+          rm -rf drivers/net/wireless/rtl8812au
+          git clone --depth 1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
+      - name: Treiber in drivers/net/wireless/ klonen
+        run: |
+          rm -rf drivers/net/wireless/rtl8812au
+          git clone --depth 1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
           rm -rf drivers/net/wireless/rtl8188eus
           git clone --depth 1 https://github.com/aircrack-ng/rtl8188eus.git drivers/net/wireless/rtl8188eus
       - name: Kernel bauen - im Root
