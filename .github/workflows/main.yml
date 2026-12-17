@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
 jobs:
   build-kernel:
-    runs-on: ubuntu-22.04
+    runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/chechout@v4
       - name: Install deps
         shell: bash
         run: |
