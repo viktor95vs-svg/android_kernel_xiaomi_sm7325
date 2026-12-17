@@ -19,34 +19,27 @@ jobs:
           bash antman -S || true
           bash antman --patch=glibc || true
           cd ..
-          CLANG_BIN=$(find $PWD/clang-tool -type f -name "clang" 2>/dev/null | head -1)
-          if [ -n "$CLANG_BIN" ]; then
+          # FIX: clang-24 statt nur clang suchen!
+          CLANG_BIN=$(find $PWD/clang-tool -type f -name "clang*" 2>/dev/null | head -1)
+          echo "Gefunden: $CLANG_BIN"
           CLANG_BIN=$(realpath "$CLANG_BIN")
           CLANG_DIR=$(dirname "$CLANG_BIN")
           echo "CLANG_DIR=$CLANG_DIR" >> $GITHUB_ENV
           echo "$CLANG_DIR" >> $GITHUB_PATH
-          ls -lh $CLANG_DIR/ld* || true
+          ls -lh $CLANG_DIR/ld.lld || true
           $CLANG_DIR/ld.lld --version || true
-          echo "Clang gefunden: $CLANG_BIN"
-          else
-          echo "CLANG_DIR=/usr/bin" >> $GITHUB_ENV
-          fi
-          ls -lh $CLANG_DIR/ld* || true
-          which ld.lld || true
-          ld.lld --version || true
       - name: Treiber klonen
         run: |
           rm -rf drivers/net/wireless/rtl8812au
           git clone --depth 1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
           rm -rf drivers/net/wireless/rtl8188eus
           git clone --depth 1 https://github.com/aircrack-ng/rtl8188eus.git drivers/net/wireless/rtl8188eus
-      - name: Kernel bauen
+      - name: Kernel vorbereiten
         run: |
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
           export PATH=$CLANG_DIR:/usr/bin:$PATH
-          which ld.lld || true
           if [ -f arch/arm64/configs/vendor/xiaomi-qgki_defconfig ]; then make vendor/xiaomi-qgki_defconfig
           elif [ -f arch/arm64/configs/xiaomi-qgki_defconfig ]; then make xiaomi-qgki_defconfig
           else make xiaomi_stock_defconfig; fi
@@ -58,8 +51,7 @@ jobs:
           make CC=clang LD=ld.lld prepare
           make CC=clang LD=ld.lld modules_prepare
           make CC=clang LD=ld.lld -j1 kernel/sched/walt/trace.o || true
-          make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
-      - name: Treiber bauen - wie in build.yml, ohne modules, ohne static inline
+      - name: Treiber bauen - wie in main.yml
         run: |
           export ARCH=arm64
           export LLVM=1
@@ -71,7 +63,6 @@ jobs:
           sed -i 's/_RTL88812A_SRESET_H_/_RTL8812A_SRESET_H_/g' drivers/net/wireless/rtl8812au/include/rtl8812a_sreset.h || true
           python3 << 'PYEOF'
           import pathlib, re
-          # NUR proc_ops Fix, KEIN static inline Fix
           for drv in ["drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c", "drivers/net/wireless/rtl8188eus/os_dep/linux/rtw_proc.c"]:
               pp = pathlib.Path(drv)
               if pp.exists():
@@ -84,16 +75,20 @@ jobs:
                   t = t.replace(".llseek =", ".proc_lseek =")
                   t = re.sub(r'.*\.owner\s*=\s*THIS_MODULE,.*\n', '', t)
                   pp.write_text(t)
-                  print(f"proc_ops fixed {drv}")
           PYEOF
           COMMON_FLAGS="-fcommon -fgnu89-inline -Wno-error -Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-incompatible-pointer-types -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch"
-          # WIE IN build.yml: nur "make", KEIN "modules" am Ende!
           make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" CC=clang LD=ld.lld
           make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" CC=clang LD=ld.lld
-          ls -lh drivers/net/wireless/rtl8812au/
-          ls -lh drivers/net/wireless/rtl8188eus/
           cp drivers/net/wireless/rtl8812au/88XXau.ko drivers/net/wireless/rtl8812au/8812au.ko || true
           ls -lh drivers/net/wireless/rtl8812au/8812au.ko drivers/net/wireless/rtl8188eus/8188eu.ko
+      - name: Kernel bauen
+        run: |
+          export ARCH=arm64
+          export LLVM=1
+          export LLVM_IAS=1
+          export PATH=$CLANG_DIR:/usr/bin:$PATH
+          make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
+          ls -lh arch/arm64/boot/Image.gz
       - name: AnyKernel3 Packen
         run: |
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
