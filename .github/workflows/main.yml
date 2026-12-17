@@ -3,13 +3,13 @@ on:
   workflow_dispatch:
 jobs:
   build-drivers:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
         run: |
           sudo apt update
-          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd
+          sudo apt install -y bc bison flex libssl-dev libelf-dev build-essential git python3 curl zip zstd clang llvm lld
       - name: Setup Neutron Clang 24
         run: |
           set +e
@@ -19,14 +19,21 @@ jobs:
           bash antman -S || true
           bash antman --patch=glibc || true
           cd ..
-          CLANG_BIN=$(find clang-tool $HOME -type f -name "clang" 2>/dev/null | head -1)
+          CLANG_BIN=$(find $PWD/clang-tool -type f -name "clang" 2>/dev/null | head -1)
           if [ -n "$CLANG_BIN" ]; then
             CLANG_BIN=$(realpath "$CLANG_BIN")
-            echo "CLANG_DIR=$(dirname $CLANG_BIN)" >> $GITHUB_ENV
-            echo "$(dirname $CLANG_BIN)" >> $GITHUB_PATH
+            CLANG_DIR=$(dirname "$CLANG_BIN")
+            echo "CLANG_DIR=$CLANG_DIR" >> $GITHUB_ENV
+            echo "$CLANG_DIR" >> $GITHUB_PATH
+            sudo ln -sf /usr/bin/ld.lld $CLANG_DIR/ld.lld || true
+            sudo ln -sf /usr/bin/ld.lld $CLANG_DIR/ld.lld-24 || true
+            echo "Clang gefunden: $CLANG_BIN"
           else
             echo "CLANG_DIR=/usr/bin" >> $GITHUB_ENV
           fi
+          ls -lh $CLANG_DIR/ld* || true
+          which ld.lld || true
+          ld.lld --version || true
       - name: Treiber klonen
         run: |
           rm -rf drivers/net/wireless/rtl8812au
@@ -38,7 +45,8 @@ jobs:
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
-          export PATH=$CLANG_DIR:$PATH
+          export PATH=$CLANG_DIR:/usr/bin:$PATH
+          which ld.lld || true
           if [ -f arch/arm64/configs/vendor/xiaomi-qgki_defconfig ]; then make vendor/xiaomi-qgki_defconfig
           elif [ -f arch/arm64/configs/xiaomi-qgki_defconfig ]; then make xiaomi-qgki_defconfig
           else make xiaomi_stock_defconfig; fi
@@ -51,19 +59,19 @@ jobs:
           make CC=clang LD=ld.lld modules_prepare
           make CC=clang LD=ld.lld -j1 kernel/sched/walt/trace.o || true
           make -j4 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=implicit-enum-enum-cast" Image.gz
-      - name: Treiber bauen - OHNE static inline Fix, nur proc_ops
+      - name: Treiber bauen - wie in build.yml, ohne modules, ohne static inline
         run: |
           export ARCH=arm64
           export LLVM=1
           export LLVM_IAS=1
-          export PATH=$CLANG_DIR:$PATH
+          export PATH=$CLANG_DIR:/usr/bin:$PATH
           export KVER=$(make -s kernelrelease)
           sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8812au/Makefile || true
           sed -i 's/-Wno-enum-int-mismatch//g' drivers/net/wireless/rtl8188eus/Makefile || true
           sed -i 's/_RTL88812A_SRESET_H_/_RTL8812A_SRESET_H_/g' drivers/net/wireless/rtl8812au/include/rtl8812a_sreset.h || true
           python3 << 'PYEOF'
           import pathlib, re
-          # NUR proc_ops Fix, KEIN static inline Fix mehr
+          # NUR proc_ops Fix, KEIN static inline Fix
           for drv in ["drivers/net/wireless/rtl8812au/os_dep/linux/rtw_proc.c", "drivers/net/wireless/rtl8188eus/os_dep/linux/rtw_proc.c"]:
               pp = pathlib.Path(drv)
               if pp.exists():
@@ -79,8 +87,9 @@ jobs:
                   print(f"proc_ops fixed {drv}")
           PYEOF
           COMMON_FLAGS="-fcommon -fgnu89-inline -Wno-error -Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-incompatible-pointer-types -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch"
-          make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" modules
-          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" modules
+          # WIE IN build.yml: nur "make", KEIN "modules" am Ende!
+          make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" CC=clang LD=ld.lld
+          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" CC=clang LD=ld.lld
           ls -lh drivers/net/wireless/rtl8812au/
           ls -lh drivers/net/wireless/rtl8188eus/
           cp drivers/net/wireless/rtl8812au/88XXau.ko drivers/net/wireless/rtl8812au/8812au.ko || true
