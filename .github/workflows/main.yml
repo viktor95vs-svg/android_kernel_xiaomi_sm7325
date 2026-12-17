@@ -43,16 +43,19 @@ jobs:
           # STATIC: Keine Module mehr, alles fest einbauen
           ./scripts/config --file .config -d CONFIG_MODULES -d CONFIG_MODULE_UNLOAD -d CONFIG_MODVERSIONS -d CONFIG_MODULE_SRCVERSION_ALL -d CONFIG_MODULE_SIG || true
           ./scripts/config --file .config -e CONFIG_PACKET -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_RFKILL || true
-          # Alle =m zu =y machen -> static
           sed -i 's/=m$/=y/' .config || true
           make olddefconfig
-          # TRACE-FIX FUER ALLE: Jeder Ordner mit trace*.h bekommt -I$(src)
-          for d in $(find drivers techpack -type f -name "trace*.h" -o -name "*_trace.h" | xargs -n1 dirname | sort -u); do
+          # TRACE-FIX FUER ALLE - JETZT RICHTIG: Auch mit Bindestrich hid-trace.h finden!
+          for d in $(find drivers techpack kernel -type f \( -name "*trace*.h" -o -name "*Trace*.h" \) | xargs -n1 dirname | sort -u); do
             if [ -f "$d/Makefile" ]; then echo 'ccflags-y += -I$(src)' >> "$d/Makefile"; echo "Fix: $d"; fi
           done
+          # Extra sicher fuer die 2 die jetzt noch rot waren:
+          echo 'ccflags-y += -I$(src)' >> drivers/hid/Makefile
+          echo 'CFLAGS_hid-trace.o := -I$(src)' >> drivers/hid/Makefile
+          echo 'ccflags-y += -I$(src)' >> techpack/datarmnet/core/Makefile
+          echo 'CFLAGS_rmnet_handlers.o := -I$(src)' >> techpack/datarmnet/core/Makefile || true
           echo 'CFLAGS_trace.o := -I$(src)' >> kernel/sched/walt/Makefile
           echo 'ccflags-y += -I$(src)' >> drivers/cpuidle/governors/Makefile
-          echo 'ccflags-y += -I$(src)' >> techpack/datarmnet/core/Makefile || true
           make CC=clang LD=ld.lld prepare || true
       - name: Kernel bauen - STATIC
         run: |
