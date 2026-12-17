@@ -81,8 +81,8 @@ jobs:
                   print(f"proc_ops fixed {drv}")
           PYEOF
           COMMON_FLAGS="-fcommon -fgnu89-inline -Wno-error -Wno-unknown-warning-option -Wno-error=unknown-warning-option -Wno-incompatible-pointer-types -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch"
-          make -C drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" modules
-          make -C drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KSRC=$PWD KCFLAGS="$COMMON_FLAGS" modules
+          make O=out M=drivers/net/wireless/rtl8812au ARCH=arm64 LLVM=1 KVER=$KVER KCFLAGS="$COMMON_FLAGS" modules
+          make O=out M=drivers/net/wireless/rtl8188eus ARCH=arm64 LLVM=1 KVER=$KVER KCFLAGS="$COMMON_FLAGS" modules
           ls -lh drivers/net/wireless/rtl8812au/8812au.ko drivers/net/wireless/rtl8188eus/8188eu.ko
       - name: AnyKernel3 Packen
         run: |
