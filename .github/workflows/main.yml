@@ -17,23 +17,20 @@ jobs:
           git clone --depth=1 https://github.com/viktor95vs-svg/scarlet_xiaomi_sm7325.git $GITHUB_WORKSPACE/kernel_src
           cd $GITHUB_WORKSPACE/kernel_src && git log --oneline -1
 
-      - name: 3 Neutron Clang 24.0.0
+      - name: 3 Neutron Clang 24.0.0 - antman + glibc Patch - FIXED PFAD
         run: |
-          set +e
-          rm -rf $GITHUB_WORKSPACE/clang-tool $GITHUB_WORKSPACE/clang
+          rm -rf $GITHUB_WORKSPACE/clang-tool $GITHUB_WORKSPACE/clang $HOME/.neutron-tc
           mkdir -p $GITHUB_WORKSPACE/clang-tool
           cd $GITHUB_WORKSPACE/clang-tool
           curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
           bash antman -S
-          bash antman --patch=glibc || true
-          find $GITHUB_WORKSPACE -name clang -type f -path "*bin/clang" | head
-          CLANG_BIN=$(find $GITHUB_WORKSPACE -name clang -type f -path "*bin/clang" | head -n1)
-          echo "CLANG_BIN=$CLANG_BIN"
-          if [ -z "$CLANG_BIN" ]; then ls -R $GITHUB_WORKSPACE/clang-tool | head -n100; exit 1; fi
-          "$CLANG_BIN" --version
+          bash antman --patch=glibc
+          ls -lh $HOME/.neutron-tc/bin/clang
+          $HOME/.neutron-tc/bin/clang --version
           mkdir -p $GITHUB_WORKSPACE/clang
-          cp -r $(dirname $(dirname "$CLANG_BIN"))/* $GITHUB_WORKSPACE/clang/
+          cp -a $HOME/.neutron-tc/. $GITHUB_WORKSPACE/clang/
           $GITHUB_WORKSPACE/clang/bin/clang --version
+          echo "Neutron Clang 24.0.0 fertig"
 
       - name: 4 Clone AnyKernel3
         run: git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git $GITHUB_WORKSPACE/AnyKernel3
