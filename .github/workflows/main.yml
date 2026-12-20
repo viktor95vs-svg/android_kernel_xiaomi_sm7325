@@ -17,7 +17,7 @@ jobs:
           git clone --depth=1 https://github.com/viktor95vs-svg/scarlet_xiaomi_sm7325.git $GITHUB_WORKSPACE/kernel_src
           cd $GITHUB_WORKSPACE/kernel_src && git log --oneline -1
 
-      - name: 3 Neutron Clang 24.0.0 - antman + glibc Patch
+      - name: 3 Neutron Clang 24.0.0
         run: |
           set +e
           rm -rf $GITHUB_WORKSPACE/clang-tool $GITHUB_WORKSPACE/clang
