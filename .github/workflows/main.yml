@@ -12,99 +12,66 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq git wget curl python3 make gcc bc bison flex libssl-dev libelf-dev cpio lz4 unzip xz-utils zstd
 
-      - name: 2 Clone DEIN Scarlet Fork - main - KSU schon drin - KEIN EXTRA KSU MEHR
+      - name: 2 Clone DEIN Scarlet Fork - KSU schon drin
         run: |
-          cd $GITHUB_WORKSPACE
           git clone --depth=1 https://github.com/viktor95vs-svg/scarlet_xiaomi_sm7325.git $GITHUB_WORKSPACE/kernel_src
-          cd $GITHUB_WORKSPACE/kernel_src
-          git log --oneline -1
-          ls $GITHUB_WORKSPACE/kernel_src/drivers/kernelsu/ | head -n5
-          echo "KSU ist schon im Fork - setup.sh wird NICHT mehr ausgefuehrt, sonst doppelter Patch und shrinker_rwsem Fehler"
+          cd $GITHUB_WORKSPACE/kernel_src && git log --oneline -1
 
-      - name: 3 Download Clang 14 - r450784d - NUR GIT CLONE, KEIN WGET
+      - name: 3 Neutron Clang 24.0.0 - antman + glibc Patch
         run: |
           set +e
-          cd $GITHUB_WORKSPACE
-          rm -rf $GITHUB_WORKSPACE/clang
-          git clone --depth=1 https://github.com/crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r450784d.git $GITHUB_WORKSPACE/clang || true
-          if [ ! -f $GITHUB_WORKSPACE/clang/bin/clang ]; then
-            rm -rf $GITHUB_WORKSPACE/clang
-            git clone --depth=1 https://github.com/kdrag0n/proton-clang.git $GITHUB_WORKSPACE/clang || true
-          fi
-          ls -lh $GITHUB_WORKSPACE/clang/bin/clang || find $GITHUB_WORKSPACE/clang -name clang -type f | head -n1 || true
-          $GITHUB_WORKSPACE/clang/bin/clang --version || true
-          echo "Clang fertig"
+          rm -rf $GITHUB_WORKSPACE/clang-tool $GITHUB_WORKSPACE/clang
+          mkdir -p $GITHUB_WORKSPACE/clang-tool
+          cd $GITHUB_WORKSPACE/clang-tool
+          curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
+          bash antman -S
+          bash antman --patch=glibc || true
+          find $GITHUB_WORKSPACE -name clang -type f -path "*bin/clang" | head
+          CLANG_BIN=$(find $GITHUB_WORKSPACE -name clang -type f -path "*bin/clang" | head -n1)
+          echo "CLANG_BIN=$CLANG_BIN"
+          if [ -z "$CLANG_BIN" ]; then ls -R $GITHUB_WORKSPACE/clang-tool | head -n100; exit 1; fi
+          "$CLANG_BIN" --version
+          mkdir -p $GITHUB_WORKSPACE/clang
+          cp -r $(dirname $(dirname "$CLANG_BIN"))/* $GITHUB_WORKSPACE/clang/
+          $GITHUB_WORKSPACE/clang/bin/clang --version
 
-      - name: 4 Download Stock Images - V14.0.2.0.TMSMIXM
-        run: |
-          mkdir -p $GITHUB_WORKSPACE/stock
-          cd $GITHUB_WORKSPACE/stock
-          wget -q https://cdn-ota.azureedge.net/V14.0.2.0.TMSMIXM/miui_REDWOODGlobal_V14.0.2.0.TMSMIXM_*.zip -O $GITHUB_WORKSPACE/stock/stock.zip || echo "Stock 403 - weiter ohne Stock, Repack auf Handy"
-          if [ -f $GITHUB_WORKSPACE/stock/stock.zip ]; then unzip -o -q $GITHUB_WORKSPACE/stock/stock.zip "*.img" || true; fi
-          ls -lh $GITHUB_WORKSPACE/stock/ || true
+      - name: 4 Clone AnyKernel3
+        run: git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git $GITHUB_WORKSPACE/AnyKernel3
 
-      - name: 5 Clone AnyKernel3
-        run: |
-          cd $GITHUB_WORKSPACE
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git $GITHUB_WORKSPACE/AnyKernel3
-          ls -lh $GITHUB_WORKSPACE/AnyKernel3/
-
-      - name: 6 Fix Kernel Sources - CFI aus + SCHED_DEBUG aus + module-lto.lds ALIGN_CFI
+      - name: 5 Fix Sources - CFI aus + SCHED_DEBUG aus
         run: |
           cd $GITHUB_WORKSPACE/kernel_src
-          # CFI aus
-          scripts/config --file $GITHUB_WORKSPACE/kernel_src/arch/arm64/configs/xiaomi_stock_defconfig -d CONFIG_CFI_CLANG -d CONFIG_SHADOW_CALL_STACK || true
-          # SCHED_DEBUG aus - sonst trace_sched_stat_* Fehler in sched.h
-          scripts/config --file $GITHUB_WORKSPACE/kernel_src/arch/arm64/configs/xiaomi_stock_defconfig -d CONFIG_SCHED_DEBUG -d CONFIG_SCHEDSTATS || true
-          find $GITHUB_WORKSPACE/kernel_src -name "module-lto.lds" -exec sed -i 's/ALIGN(4096)/ALIGN(8)/g' {} \; || true
-          echo "Fixes done - kein doppelter KSU Patch mehr"
+          scripts/config --file arch/arm64/configs/xiaomi_stock_defconfig -d CONFIG_CFI_CLANG -d CONFIG_SHADOW_CALL_STACK -d CONFIG_SCHED_DEBUG -d CONFIG_SCHEDSTATS || true
+          find . -name "module-lto.lds" -exec sed -i 's/ALIGN(4096)/ALIGN(8)/g' {} \; || true
 
-      - name: 7 Build - Clang 14 - TESTPHASE - Scarlet v7 + KSU schon drin
+      - name: 6 Build - Neutron Clang 24.0.0
         run: |
           cd $GITHUB_WORKSPACE/kernel_src
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
-          export KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=strict-prototypes -Wno-strict-prototypes"
+          clang --version
+          export KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes"
           make -j$(nproc) O=$GITHUB_WORKSPACE/kernel_src/out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" xiaomi_stock_defconfig
           yes "" | make -j$(nproc) O=$GITHUB_WORKSPACE/kernel_src/out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" olddefconfig
           make -j$(nproc) O=$GITHUB_WORKSPACE/kernel_src/out ARCH=arm64 Image modules CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
           ls -lh $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image*
 
-      - name: 8 Step 10 - rtl8812au.zip - NUR RTL8812AU - BRANCH v5.6.4.2 - VIP3R FORK
+      - name: 7 rtl8812au v5.6.4.2
         run: |
-          mkdir -p $GITHUB_WORKSPACE/viper_rtl
-          cd $GITHUB_WORKSPACE/viper_rtl
-          rm -f $GITHUB_WORKSPACE/viper_rtl/rtl8812au.zip
-          wget -q https://github.com/viktor95vs-svg/rtl8812au/archive/refs/heads/v5.6.4.2.zip -O $GITHUB_WORKSPACE/viper_rtl/rtl8812au.zip
-          ls -lh $GITHUB_WORKSPACE/viper_rtl/rtl8812au.zip
-          unzip -o -q $GITHUB_WORKSPACE/viper_rtl/rtl8812au.zip
-          find $GITHUB_WORKSPACE/viper_rtl -name "*.ko" -exec ls -lh {} \;
-          KO=$(find $GITHUB_WORKSPACE/viper_rtl -name "88XXau.ko" | head -n1)
-          echo "Gefunden: $KO"
-          aarch64-linux-gnu-strip --strip-unneeded "$KO" || llvm-strip --strip-unneeded "$KO" || true
-          ls -lh "$KO"
-          cp "$KO" $GITHUB_WORKSPACE/kernel_src/out/88XXau.ko
+          mkdir -p $GITHUB_WORKSPACE/viper_rtl && cd $GITHUB_WORKSPACE/viper_rtl
+          wget -q https://github.com/viktor95vs-svg/rtl8812au/archive/refs/heads/v5.6.4.2.zip -O rtl8812au.zip
+          unzip -o -q rtl8812au.zip
+          KO=$(find . -name "88XXau.ko" | head -n1); echo "KO=$KO"
           cp "$KO" $GITHUB_WORKSPACE/88XXau.ko
 
-      - name: 9 Repack Boot - echte boot.img - FIXED falls kein Stock
+      - name: 8 Package ZIP
         run: |
-          cd $GITHUB_WORKSPACE/kernel_src
-          if [ -f $GITHUB_WORKSPACE/stock/boot.img ]; then echo "Stock boot.img gefunden"; else echo "KEIN STOCK - AnyKernel macht Repack auf Handy"; fi
-          ls -lh $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image* || true
-
-      - name: 10 Package ZIP - TESTPHASE - REDWOOD ONLY
-        run: |
-          cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image.gz $GITHUB_WORKSPACE/AnyKernel3/ || cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image $GITHUB_WORKSPACE/AnyKernel3/Image.gz || cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image $GITHUB_WORKSPACE/AnyKernel3/
+          cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image.gz $GITHUB_WORKSPACE/AnyKernel3/ || cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image $GITHUB_WORKSPACE/AnyKernel3/
           mkdir -p $GITHUB_WORKSPACE/AnyKernel3/modules/system/lib/modules
-          cp $GITHUB_WORKSPACE/88XXau.ko $GITHUB_WORKSPACE/AnyKernel3/modules/system/lib/modules/ || cp $GITHUB_WORKSPACE/kernel_src/out/88XXau.ko $GITHUB_WORKSPACE/AnyKernel3/modules/system/lib/modules/ || true
-          cp $GITHUB_WORKSPACE/stock/vendor_boot.img $GITHUB_WORKSPACE/AnyKernel3/ 2>/dev/null || true
-          cp $GITHUB_WORKSPACE/stock/dtbo.img $GITHUB_WORKSPACE/AnyKernel3/ 2>/dev/null || true
-          cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/dtbo.img $GITHUB_WORKSPACE/AnyKernel3/ 2>/dev/null || true
-          cd $GITHUB_WORKSPACE/AnyKernel3
-          ls -lh $GITHUB_WORKSPACE/AnyKernel3/
-          zip -r9 $GITHUB_WORKSPACE/Monster-redwood-A13-TESTPHASE.zip * -x "*.git*"
+          cp $GITHUB_WORKSPACE/88XXau.ko $GITHUB_WORKSPACE/AnyKernel3/modules/system/lib/modules/ || true
+          cd $GITHUB_WORKSPACE/AnyKernel3 && zip -r9 $GITHUB_WORKSPACE/Monster-redwood-A13-TESTPHASE.zip * -x "*.git*"
 
-      - name: 11 Upload ZIP
+      - name: 9 Upload
         uses: actions/upload-artifact@v4
         with:
           name: Monster-redwood-A13-TESTPHASE
-          path: $GITHUB_WORKSPACE/Monster-redwood-A13-TESTPHASE.zip
+          path: ${{ github.workspace }}/Monster-redwood-A13-TESTPHASE.zip
