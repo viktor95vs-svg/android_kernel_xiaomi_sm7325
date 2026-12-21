@@ -12,10 +12,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq git wget curl python3 make gcc bc bison flex libssl-dev libelf-dev cpio lz4 unzip xz-utils zstd
 
-      - name: 2 Clone DEIN Scarlet Fork - KSU schon drin
+      - name: 2 Clone Scarlet - KSU schon drin
         run: |
-          git clone --depth=1 https://github.com/viktor95vs-svg/scarlet_xiaomi_sm7325.git $GITHUB_WORKSPACE/kernel_src
+          git clone --depth=1 -b main https://github.com/viktor95vs-svg/scarlet_xiaomi_sm7325.git $GITHUB_WORKSPACE/kernel_src
           cd $GITHUB_WORKSPACE/kernel_src && git log --oneline -1
+          find arch/arm64/configs -name "*qgki*" -o -name "redwood.config"
 
       - name: 3 Neutron Clang 24.0.0 - antman + glibc Patch
         run: |
@@ -26,49 +27,27 @@ jobs:
           bash antman -S
           bash antman --patch=glibc
           $GITHUB_WORKSPACE/clang-tool/bin/clang --version
+          $GITHUB_WORKSPACE/clang-tool/bin/ld.lld --version
 
       - name: 4 Clone AnyKernel3
         run: git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git $GITHUB_WORKSPACE/AnyKernel3
 
-      - name: 5 Fix Sources
-        run: |
-          cd $GITHUB_WORKSPACE/kernel_src
-          scripts/config --file arch/arm64/configs/xiaomi_stock_defconfig -d CONFIG_CFI_CLANG -d CONFIG_SHADOW_CALL_STACK -d CONFIG_SCHED_DEBUG -d CONFIG_SCHEDSTATS || true
-          find . -name "module-lto.lds" -exec sed -i 's/ALIGN(4096)/ALIGN(8)/g' {} \; || true
-          sed -i 's/tsk->state/tsk->__state/g' kernel/softirq.c
-          python3 - << 'PY'
-          import pathlib
-          # usb.h: KABI reserves direkt nach iso_frame_desc loeschen
-          p=pathlib.Path('include/linux/usb.h'); lines=p.read_text().splitlines(True); out=[]; skip=False
-          for l in lines:
-              if 'iso_frame_desc[]' in l: skip=True; out.append(l); continue
-              if skip and 'ANDROID_KABI_RESERVE' in l: continue
-              if skip and '};' in l: skip=False
-              out.append(l)
-          p.write_text(''.join(out))
-          # vmscan.c: shrinker_rwsem nur 1x, nach den includes
-          p=pathlib.Path('mm/vmscan.c'); s=p.read_text()
-          if 'DECLARE_RWSEM(shrinker_rwsem)' not in s and 'DEFINE_RWSEM(shrinker_rwsem)' not in s:
-              lines=s.splitlines(True); idx=max(i for i,l in enumerate(lines[:80]) if l.startswith('#include'))
-              lines.insert(idx+1, '\nstatic DECLARE_RWSEM(shrinker_rwsem);\n')
-              p.write_text(''.join(lines))
-          print('patched')
-          PY
-          grep -n -A3 "iso_frame_desc\[\]" include/linux/usb.h
-          grep -n "shrinker_rwsem" mm/vmscan.c | head
-
-      - name: 6 Build - Neutron Clang 24.0.0
+      - name: 5 Build - xiaomi-qgki_defconfig + redwood.config
         run: |
           cd $GITHUB_WORKSPACE/kernel_src
           export PATH=$GITHUB_WORKSPACE/clang-tool/bin:$PATH
           clang --version
-          export KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes"
-          make -j$(nproc) O=$GITHUB_WORKSPACE/kernel_src/out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" xiaomi_stock_defconfig
-          yes "" | make -j$(nproc) O=$GITHUB_WORKSPACE/kernel_src/out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" olddefconfig
-          make -j$(nproc) O=$GITHUB_WORKSPACE/kernel_src/out ARCH=arm64 Image modules CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
-          ls -lh $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image*
+          REDWOOD_CFG=$(find arch/arm64/configs -name "redwood.config" | head -n1)
+          echo "REDWOOD_CFG=$REDWOOD_CFG"
+          export KCFLAGS="-Wno-error -Wno-unknown-warning-option"
+          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" xiaomi-qgki_defconfig
+          scripts/kconfig/merge_config.sh -m -O out out/.config "$REDWOOD_CFG"
+          yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" olddefconfig
+          grep -E "CONFIG_KSU=|CONFIG_LTO|CONFIG_CFI" out/.config || true
+          make -j$(nproc) O=out ARCH=arm64 Image modules CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
+          ls -lh out/arch/arm64/boot/Image*
 
-      - name: 7 rtl8812au v5.6.4.2
+      - name: 6 rtl8812au v5.6.4.2
         run: |
           mkdir -p $GITHUB_WORKSPACE/viper_rtl && cd $GITHUB_WORKSPACE/viper_rtl
           wget -q https://github.com/viktor95vs-svg/rtl8812au/archive/refs/heads/v5.6.4.2.zip -O rtl8812au.zip
@@ -76,14 +55,14 @@ jobs:
           KO=$(find . -name "88XXau.ko" | head -n1); echo "KO=$KO"
           cp "$KO" $GITHUB_WORKSPACE/88XXau.ko
 
-      - name: 8 Package ZIP
+      - name: 7 Package ZIP
         run: |
           cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image.gz $GITHUB_WORKSPACE/AnyKernel3/ || cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image $GITHUB_WORKSPACE/AnyKernel3/
           mkdir -p $GITHUB_WORKSPACE/AnyKernel3/modules/system/lib/modules
           cp $GITHUB_WORKSPACE/88XXau.ko $GITHUB_WORKSPACE/AnyKernel3/modules/system/lib/modules/ || true
           cd $GITHUB_WORKSPACE/AnyKernel3 && zip -r9 $GITHUB_WORKSPACE/Monster-redwood-A13-TESTPHASE.zip * -x "*.git*"
 
-      - name: 9 Upload
+      - name: 8 Upload
         uses: actions/upload-artifact@v4
         with:
           name: Monster-redwood-A13-TESTPHASE
