@@ -1,4 +1,4 @@
-name: RaSputIN Redwood QGKI
+name: Dec-Sec Rasputin
 
 on:
   workflow_dispatch:
@@ -7,70 +7,70 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install deps
+      - name: 1 Install deps
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3
-          # Neutron Clang wie vorher
-          mkdir -p $GITHUB_WORKSPACE/clang-tool
-          cd $GITHUB_WORKSPACE/clang-tool
-          curl -LO "https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman"
-          chmod +x antman
-          ./antman -S
-          ./antman --patch=glibc || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git wget curl python3 make gcc bc bison flex libssl-dev libelf-dev cpio lz4 unzip xz-utils zstd
 
-      - name: Clone Scarlet source + KSU-Next -7 + RTL8812AU
+      - name: 2 Clone Scarlet + ViP3R rtl8812au + KSU Fix 32767-7
         run: |
           git clone --depth=1 -b main https://github.com/viktor95vs-svg/scarlet_xiaomi_sm7325.git $GITHUB_WORKSPACE/kernel_src
-          cd $GITHUB_WORKSPACE/kernel_src
-          git log --oneline -1
-
-          echo "=== KernelSU alt raus, Next -7 rein ==="
+          cd $GITHUB_WORKSPACE/kernel_src && git log --oneline -1
+          echo "KSU alt:"
+          grep -rn "KSU_VERSION" drivers/kernelsu/Kbuild drivers/kernelsu/Makefile 2>/dev/null || true
           rm -rf drivers/kernelsu KernelSU
           sed -i '/kernelsu/d' drivers/Makefile || true
           sed -i '/kernelsu/d' drivers/Kconfig || true
           curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s next
-          grep -rn "32767\|KSU_VERSION" drivers/kernelsu/Kbuild drivers/kernelsu/Makefile 2>/dev/null | head -20 || true
+          echo "KSU neu, muss 32767-7 werden:"
+          grep -rn "KSU_VERSION\|32767" drivers/kernelsu/Kbuild drivers/kernelsu/Makefile 2>/dev/null | head -n 20 || true
           ls -la drivers/kernelsu/
-
-          echo "=== RTL8812AU wie letzter Bau ==="
           rm -rf drivers/net/wireless/rtl8812au
           git clone --depth=1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
           printf 'config RTL8812AU\n\tbool "Realtek 8812AU USB WiFi (ViP3R v5.6.4.2)"\n\tdepends on USB && CFG80211\n\tdefault y\n\nconfig 88XXAU\n\tbool\n\tdepends on RTL8812AU\n\tdefault y\n' > drivers/net/wireless/rtl8812au/Kconfig
           grep -q "rtl8812au" drivers/net/wireless/Makefile || echo 'obj-$(CONFIG_RTL8812AU) += rtl8812au/' >> drivers/net/wireless/Makefile
           grep -q "rtl8812au/Kconfig" drivers/net/wireless/Kconfig || echo 'source "drivers/net/wireless/rtl8812au/Kconfig"' >> drivers/net/wireless/Kconfig
 
-      - name: Clone AnyKernel3
+      - name: 3 Neutron Clang 24.0.0
         run: |
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git $GITHUB_WORKSPACE/AnyKernel3
+          rm -rf $GITHUB_WORKSPACE/clang-tool $HOME/.neutron-tc
+          mkdir -p $GITHUB_WORKSPACE/clang-tool
+          cd $GITHUB_WORKSPACE/clang-tool
+          curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
+          bash antman -S
+          bash antman --patch=glibc
+          $GITHUB_WORKSPACE/clang-tool/bin/clang --version
 
-      - name: Build Scarlet
+      - name: 4 Clone AnyKernel3
+        run: git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git $GITHUB_WORKSPACE/AnyKernel3
+
+      - name: 5 Build Scarlet + KSU-Next + Full LTO + rtl8812au + HID
         run: |
           cd $GITHUB_WORKSPACE/kernel_src
           export PATH=$GITHUB_WORKSPACE/clang-tool/bin:$PATH
           export KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types"
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" vendor/xiaomi-qgki_defconfig
           scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/redwood.config
-          scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_LTO_CLANG -d CONFIG_LTO_NONE -d CONFIG_THINLTO -e CONFIG_USB -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_PACKET -e CONFIG_RTL8812AU -e CONFIG_88XXAU -d CONFIG_LOCALVERSION_AUTO --set-str CONFIG_LOCALVERSION "-Scarlet-v2"
+          scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_LTO_CLANG -d CONFIG_LTO_NONE -d CONFIG_THINLTO -e CONFIG_USB -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_PACKET -e CONFIG_RTL8812AU -e CONFIG_88XXAU -e CONFIG_USB_GADGET -e CONFIG_USB_CONFIGFS -e CONFIG_USB_CONFIGFS_F_HID -e CONFIG_USB_F_HID -e CONFIG_HID -e CONFIG_HID_GENERIC -d CONFIG_LOCALVERSION_AUTO --set-str CONFIG_LOCALVERSION "-Scarlet-v2"
           yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" olddefconfig
-          grep -E "CONFIG_KSU=|CONFIG_LTO_CLANG=|CONFIG_RTL8812AU=|CONFIG_LOCALVERSION=" out/.config
+          grep -E "CONFIG_KSU=|CONFIG_LTO_CLANG=|CONFIG_RTL8812AU=|CONFIG_USB_CONFIGFS_F_HID=|CONFIG_USB_F_HID=|CONFIG_LOCALVERSION=" out/.config
           grep -q "CONFIG_RTL8812AU=y" out/.config
           grep -q "CONFIG_KSU=y" out/.config
-          make -j$(nproc) O=out ARCH=arm64 Image dtbs CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
+          grep -q "CONFIG_USB_CONFIGFS_F_HID=y" out/.config
+          make -j$(nproc) O=out ARCH=arm64 Image dtbs CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
+          ls -lh out/arch/arm64/boot/Image*
+          strings out/arch/arm64/boot/Image | grep -m1 "Linux version"
 
-      - name: Pack AnyKernel3 Scarlet
+      - name: 6 Package ZIP wie Scarlet
         run: |
           cd $GITHUB_WORKSPACE/AnyKernel3
-          rm -rf .git
+          rm -rf modules patch ramdisk LICENSE README.md
           cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image .
           DTBO=$(find $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot -name "dtbo.img" | head -n1)
           if [ -n "$DTBO" ]; then cp "$DTBO" dtbo.img; else find $GITHUB_WORKSPACE/kernel_src/out -name "*.dtbo" -exec cat {} + > dtbo.img; fi
           DTB=$(find $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot -name "*yupik*.dtb" | head -n1)
           if [ -n "$DTB" ]; then cp "$DTB" dtb; else cat $(find $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/dts -name "*.dtb" | sort) > dtb; fi
-          printf 'Scarlet redwood\nNeutron clang 24.0.0 + KSU-Next + RTL8812AU\n' > banner
+          printf 'Scarlet redwood\nNeutron clang 24.0.0 + KSU-Next + RTL8812AU + HID\n' > banner
           cat > anykernel.sh << 'EOF'
           ### AnyKernel3 Ramdisk Mod Script
           ## osm0sis @ xda-developers
@@ -105,10 +105,8 @@ jobs:
           zip -r9 $GITHUB_WORKSPACE/Scarlet-redwood-A13.zip * -x "*.git*"
           unzip -l $GITHUB_WORKSPACE/Scarlet-redwood-A13.zip
 
-      - name: Upload Scarlet
+      - name: 7 Upload
         uses: actions/upload-artifact@v4
         with:
           name: Scarlet-redwood-A13
-          path: /home/runner/work/android_kernel_xiaomi_sm7325/android_kernel_xiaomi_sm7325/Scarlet-redwood-A13.zip
-          if-no-files-found: warn
-          compression-level: 6
+          path: ${{ github.workspace }}/Scarlet-redwood-A13.zip
