@@ -12,12 +12,20 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq git wget curl python3 make gcc bc bison flex libssl-dev libelf-dev cpio lz4 unzip xz-utils zstd
 
-      - name: 2 Clone Scarlet - KSU schon drin
+      - name: 2 Clone Scarlet + ViP3R rtl8812au v5.6.4.2
         run: |
           git clone --depth=1 -b main https://github.com/viktor95vs-svg/scarlet_xiaomi_sm7325.git $GITHUB_WORKSPACE/kernel_src
           cd $GITHUB_WORKSPACE/kernel_src && git log --oneline -1
+          rm -rf drivers/net/wireless/rtl8812au
+          git clone --depth=1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
+          ls drivers/net/wireless/rtl8812au/ | head -n 30
+          grep -rn "config RTL" drivers/net/wireless/rtl8812au/Kconfig || true
+          grep -q "rtl8812au" drivers/net/wireless/Makefile || echo 'obj-$(CONFIG_RTL8812AU) += rtl8812au/' >> drivers/net/wireless/Makefile
+          grep -q "rtl8812au/Kconfig" drivers/net/wireless/Kconfig || sed -i '/^endmenu/i source "drivers/net/wireless/rtl8812au/Kconfig"' drivers/net/wireless/Kconfig
+          tail -n 20 drivers/net/wireless/Makefile
+          tail -n 20 drivers/net/wireless/Kconfig
 
-      - name: 3 Neutron Clang 24.0.0 - antman + glibc Patch
+      - name: 3 Neutron Clang 24.0.0
         run: |
           rm -rf $GITHUB_WORKSPACE/clang-tool $HOME/.neutron-tc
           mkdir -p $GITHUB_WORKSPACE/clang-tool
@@ -26,42 +34,29 @@ jobs:
           bash antman -S
           bash antman --patch=glibc
           $GITHUB_WORKSPACE/clang-tool/bin/clang --version
-          $GITHUB_WORKSPACE/clang-tool/bin/ld.lld --version
 
       - name: 4 Clone AnyKernel3
         run: git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git $GITHUB_WORKSPACE/AnyKernel3
 
-      - name: 5 Build - vendor/xiaomi-qgki_defconfig + redwood.config - nur Image
+      - name: 5 Build Scarlet + KSU + Full LTO + rtl8812au fest drin
         run: |
           cd $GITHUB_WORKSPACE/kernel_src
           export PATH=$GITHUB_WORKSPACE/clang-tool/bin:$PATH
-          clang --version
-          REDWOOD_CFG=$(find arch/arm64/configs -name "redwood.config" | head -n1)
-          echo "REDWOOD_CFG=$REDWOOD_CFG"
           export KCFLAGS="-Wno-error -Wno-unknown-warning-option"
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" vendor/xiaomi-qgki_defconfig
-          scripts/kconfig/merge_config.sh -m -O out out/.config "$REDWOOD_CFG"
+          scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/redwood.config
+          scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_LTO_CLANG -d CONFIG_LTO_NONE -d CONFIG_THINLTO -e CONFIG_RTL8812AU -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_PACKET
           yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" olddefconfig
-          grep -E "KSU|LTO|CFI|MODULES" out/.config || true
+          grep -E "CONFIG_KSU=|CONFIG_LTO|CONFIG_RTL8812AU|CONFIG_MODULES=" out/.config || true
           make -j$(nproc) O=out ARCH=arm64 Image CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
           ls -lh out/arch/arm64/boot/Image*
 
-      - name: 6 rtl8812au v5.6.4.2
+      - name: 6 Package ZIP
         run: |
-          mkdir -p $GITHUB_WORKSPACE/viper_rtl && cd $GITHUB_WORKSPACE/viper_rtl
-          wget -q https://github.com/viktor95vs-svg/rtl8812au/archive/refs/heads/v5.6.4.2.zip -O rtl8812au.zip
-          unzip -o -q rtl8812au.zip
-          KO=$(find . -name "88XXau.ko" | head -n1); echo "KO=$KO"
-          cp "$KO" $GITHUB_WORKSPACE/88XXau.ko
-
-      - name: 7 Package ZIP
-        run: |
-          cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image.gz $GITHUB_WORKSPACE/AnyKernel3/ || cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image $GITHUB_WORKSPACE/AnyKernel3/
-          mkdir -p $GITHUB_WORKSPACE/AnyKernel3/modules/system/lib/modules
-          cp $GITHUB_WORKSPACE/88XXau.ko $GITHUB_WORKSPACE/AnyKernel3/modules/system/lib/modules/ || true
+          cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image $GITHUB_WORKSPACE/AnyKernel3/
           cd $GITHUB_WORKSPACE/AnyKernel3 && zip -r9 $GITHUB_WORKSPACE/Monster-redwood-A13-TESTPHASE.zip * -x "*.git*"
 
-      - name: 8 Upload
+      - name: 7 Upload
         uses: actions/upload-artifact@v4
         with:
           name: Monster-redwood-A13-TESTPHASE
