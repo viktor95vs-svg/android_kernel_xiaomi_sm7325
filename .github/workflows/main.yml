@@ -49,9 +49,9 @@ jobs:
           export KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types"
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" vendor/xiaomi-qgki_defconfig
           scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/redwood.config
-          scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_KPROBES -e CONFIG_HAVE_KPROBES -e CONFIG_KPROBE_EVENTS -e CONFIG_EXT4_FS -e CONFIG_OVERLAY_FS -e CONFIG_LTO_CLANG -d CONFIG_LTO_NONE -d CONFIG_THINLTO -e CONFIG_USB -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_PACKET -e CONFIG_RTL8812AU -e CONFIG_88XXAU -d CONFIG_LOCALVERSION_AUTO --set-str CONFIG_LOCALVERSION "-Putin-v1"
+          scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_MODULES -e CONFIG_MODULE_UNLOAD -e CONFIG_KALLSYMS -e CONFIG_KALLSYMS_ALL -e CONFIG_PERF_EVENTS -e CONFIG_FTRACE -e CONFIG_KPROBES -e CONFIG_HAVE_KPROBES -e CONFIG_KPROBE_EVENTS -e CONFIG_EXT4_FS -e CONFIG_OVERLAY_FS -e CONFIG_LTO_CLANG -d CONFIG_LTO_NONE -d CONFIG_THINLTO -e CONFIG_USB -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_PACKET -e CONFIG_RTL8812AU -e CONFIG_88XXAU -d CONFIG_LOCALVERSION_AUTO --set-str CONFIG_LOCALVERSION "-Putin-v1"
           yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" olddefconfig
-          grep -E "CONFIG_KSU=|CONFIG_KPROBES=|CONFIG_EXT4_FS=|CONFIG_LTO_CLANG=|CONFIG_RTL8812AU=|CONFIG_LOCALVERSION=" out/.config
+          grep -E "CONFIG_KSU=|CONFIG_MODULES=|CONFIG_KPROBES=|CONFIG_HAVE_KPROBES=|CONFIG_EXT4_FS=|CONFIG_LTO_CLANG=|CONFIG_RTL8812AU=|CONFIG_LOCALVERSION=" out/.config || true
           grep -q "CONFIG_RTL8812AU=y" out/.config
           grep -q "CONFIG_KSU=y" out/.config
           make -j$(nproc) O=out ARCH=arm64 Image dtbs CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
