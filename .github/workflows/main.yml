@@ -17,19 +17,16 @@ jobs:
           git clone --depth=1 https://github.com/viktor95vs-svg/scarlet_xiaomi_sm7325.git $GITHUB_WORKSPACE/kernel_src
           cd $GITHUB_WORKSPACE/kernel_src && git log --oneline -1
 
-      - name: 3 Neutron Clang 24.0.0 - antman + glibc Patch - FIXED PFAD
+      - name: 3 Neutron Clang 24.0.0 - antman + glibc Patch
         run: |
-          rm -rf $GITHUB_WORKSPACE/clang-tool $GITHUB_WORKSPACE/clang $HOME/.neutron-tc
+          rm -rf $GITHUB_WORKSPACE/clang-tool $HOME/.neutron-tc
           mkdir -p $GITHUB_WORKSPACE/clang-tool
           cd $GITHUB_WORKSPACE/clang-tool
           curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
           bash antman -S
           bash antman --patch=glibc
-          ls -lh $HOME/.neutron-tc/bin/clang
-          $HOME/.neutron-tc/bin/clang --version
-          mkdir -p $GITHUB_WORKSPACE/clang
-          cp -a $HOME/.neutron-tc/. $GITHUB_WORKSPACE/clang/
-          $GITHUB_WORKSPACE/clang/bin/clang --version
+          ls -lh $GITHUB_WORKSPACE/clang-tool/bin/clang
+          $GITHUB_WORKSPACE/clang-tool/bin/clang --version
           echo "Neutron Clang 24.0.0 fertig"
 
       - name: 4 Clone AnyKernel3
@@ -44,7 +41,7 @@ jobs:
       - name: 6 Build - Neutron Clang 24.0.0
         run: |
           cd $GITHUB_WORKSPACE/kernel_src
-          export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
+          export PATH=$GITHUB_WORKSPACE/clang-tool/bin:$PATH
           clang --version
           export KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes"
           make -j$(nproc) O=$GITHUB_WORKSPACE/kernel_src/out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" xiaomi_stock_defconfig
