@@ -32,7 +32,7 @@ jobs:
       - name: 4 Clone AnyKernel3
         run: git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git $GITHUB_WORKSPACE/AnyKernel3
 
-      - name: 5 Build - xiaomi-qgki_defconfig + redwood.config
+      - name: 5 Build - vendor/xiaomi-qgki_defconfig + redwood.config
         run: |
           cd $GITHUB_WORKSPACE/kernel_src
           export PATH=$GITHUB_WORKSPACE/clang-tool/bin:$PATH
@@ -40,7 +40,7 @@ jobs:
           REDWOOD_CFG=$(find arch/arm64/configs -name "redwood.config" | head -n1)
           echo "REDWOOD_CFG=$REDWOOD_CFG"
           export KCFLAGS="-Wno-error -Wno-unknown-warning-option"
-          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" xiaomi-qgki_defconfig
+          make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" vendor/xiaomi-qgki_defconfig
           scripts/kconfig/merge_config.sh -m -O out out/.config "$REDWOOD_CFG"
           yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" olddefconfig
           grep -E "CONFIG_KSU=|CONFIG_LTO|CONFIG_CFI" out/.config || true
