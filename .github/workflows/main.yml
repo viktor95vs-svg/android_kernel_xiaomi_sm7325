@@ -16,6 +16,7 @@ jobs:
         run: |
           git clone --depth=1 https://github.com/viktor95vs-svg/scarlet_xiaomi_sm7325.git $GITHUB_WORKSPACE/kernel_src
           cd $GITHUB_WORKSPACE/kernel_src && git log --oneline -1
+          ls arch/arm64/configs/ | grep -i -E "redwood|scarlet|xiaomi|gki|stock"
 
       - name: 3 Neutron Clang 24.0.0 - antman + glibc Patch
         run: |
@@ -25,25 +26,36 @@ jobs:
           curl -LO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
           bash antman -S
           bash antman --patch=glibc
-          ls -lh $GITHUB_WORKSPACE/clang-tool/bin/clang
           $GITHUB_WORKSPACE/clang-tool/bin/clang --version
           echo "Neutron Clang 24.0.0 fertig"
 
       - name: 4 Clone AnyKernel3
         run: git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git $GITHUB_WORKSPACE/AnyKernel3
 
-      - name: 5 Fix Sources - CFI aus + SCHED_DEBUG aus
+      - name: 5 Fix Sources
         run: |
           cd $GITHUB_WORKSPACE/kernel_src
           scripts/config --file arch/arm64/configs/xiaomi_stock_defconfig -d CONFIG_CFI_CLANG -d CONFIG_SHADOW_CALL_STACK -d CONFIG_SCHED_DEBUG -d CONFIG_SCHEDSTATS || true
           find . -name "module-lto.lds" -exec sed -i 's/ALIGN(4096)/ALIGN(8)/g' {} \; || true
+          # Fix 1: task_struct state -> __state
+          sed -i 's/tsk->state/tsk->__state/g' kernel/softirq.c
+          grep -rn --include="*.c" --include="*.h" -E "\->state == TASK_|current->state" kernel/ mm/ include/ | head -n 50 || true
+          # Fix 2: usb flexible array + KABI reserve
+          sed -i '/ANDROID_KABI_RESERVE(1);/d' include/linux/usb.h
+          grep -n -A2 -B2 "iso_frame_desc" include/linux/usb.h
+          # Fix 3: shrinker_rwsem deklarieren, wenn fehlt
+          grep -rn "shrinker_rwsem" mm/vmscan.c include/linux/shrinker.h || true
+          if ! grep -q "DECLARE_RWSEM(shrinker_rwsem)\|DEFINE_RWSEM(shrinker_rwsem)" mm/vmscan.c; then
+            sed -i '0,/^#include/a static DECLARE_RWSEM(shrinker_rwsem);' mm/vmscan.c || true
+          fi
+          grep -n "shrinker_rwsem" mm/vmscan.c | head
 
       - name: 6 Build - Neutron Clang 24.0.0
         run: |
           cd $GITHUB_WORKSPACE/kernel_src
           export PATH=$GITHUB_WORKSPACE/clang-tool/bin:$PATH
           clang --version
-          export KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes"
+          export KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-flexible-array-member-not-at-end"
           make -j$(nproc) O=$GITHUB_WORKSPACE/kernel_src/out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" xiaomi_stock_defconfig
           yes "" | make -j$(nproc) O=$GITHUB_WORKSPACE/kernel_src/out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" olddefconfig
           make -j$(nproc) O=$GITHUB_WORKSPACE/kernel_src/out ARCH=arm64 Image modules CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
