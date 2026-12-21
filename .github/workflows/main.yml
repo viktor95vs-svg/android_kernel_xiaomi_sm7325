@@ -18,12 +18,10 @@ jobs:
           cd $GITHUB_WORKSPACE/kernel_src && git log --oneline -1
           rm -rf drivers/net/wireless/rtl8812au
           git clone --depth=1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
-          ls drivers/net/wireless/rtl8812au/ | head -n 30
-          grep -rn "config RTL" drivers/net/wireless/rtl8812au/Kconfig || true
+          echo "=== ViP3R Kconfig original ==="; cat drivers/net/wireless/rtl8812au/Kconfig
+          printf 'config RTL8812AU\n\tbool "Realtek 8812AU USB WiFi (ViP3R v5.6.4.2)"\n\tdepends on USB && CFG80211\n\tdefault y\n\nconfig 88XXAU\n\tbool\n\tdepends on RTL8812AU\n\tdefault y\n' > drivers/net/wireless/rtl8812au/Kconfig
           grep -q "rtl8812au" drivers/net/wireless/Makefile || echo 'obj-$(CONFIG_RTL8812AU) += rtl8812au/' >> drivers/net/wireless/Makefile
-          grep -q "rtl8812au/Kconfig" drivers/net/wireless/Kconfig || sed -i '/^endmenu/i source "drivers/net/wireless/rtl8812au/Kconfig"' drivers/net/wireless/Kconfig
-          tail -n 20 drivers/net/wireless/Makefile
-          tail -n 20 drivers/net/wireless/Kconfig
+          grep -q "rtl8812au/Kconfig" drivers/net/wireless/Kconfig || echo 'source "drivers/net/wireless/rtl8812au/Kconfig"' >> drivers/net/wireless/Kconfig
 
       - name: 3 Neutron Clang 24.0.0
         run: |
@@ -38,23 +36,65 @@ jobs:
       - name: 4 Clone AnyKernel3
         run: git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git $GITHUB_WORKSPACE/AnyKernel3
 
-      - name: 5 Build Scarlet + KSU + Full LTO + rtl8812au fest drin
+      - name: 5 Build Scarlet + KSU + Full LTO + rtl8812au + dtb/dtbo
         run: |
           cd $GITHUB_WORKSPACE/kernel_src
           export PATH=$GITHUB_WORKSPACE/clang-tool/bin:$PATH
-          export KCFLAGS="-Wno-error -Wno-unknown-warning-option"
+          export KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types"
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" vendor/xiaomi-qgki_defconfig
           scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/redwood.config
-          scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_LTO_CLANG -d CONFIG_LTO_NONE -d CONFIG_THINLTO -e CONFIG_RTL8812AU -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_PACKET
+          scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_LTO_CLANG -d CONFIG_LTO_NONE -d CONFIG_THINLTO -e CONFIG_USB -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_PACKET -e CONFIG_RTL8812AU -e CONFIG_88XXAU
           yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" olddefconfig
-          grep -E "CONFIG_KSU=|CONFIG_LTO|CONFIG_RTL8812AU|CONFIG_MODULES=" out/.config || true
-          make -j$(nproc) O=out ARCH=arm64 Image CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
+          grep -E "CONFIG_KSU=|CONFIG_LTO_CLANG=|CONFIG_RTL8812AU=|CONFIG_88XXAU=" out/.config
+          grep -q "CONFIG_RTL8812AU=y" out/.config
+          make -j$(nproc) O=out ARCH=arm64 Image dtbs CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
           ls -lh out/arch/arm64/boot/Image*
+          find out/arch/arm64/boot -maxdepth 3 \( -name "*.dtb" -o -name "*.dtbo" -o -name "dtb*" -o -name "dtbo*" \) -exec ls -lh {} \;
 
-      - name: 6 Package ZIP
+      - name: 6 Package ZIP wie Scarlet
         run: |
-          cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image $GITHUB_WORKSPACE/AnyKernel3/
-          cd $GITHUB_WORKSPACE/AnyKernel3 && zip -r9 $GITHUB_WORKSPACE/Monster-redwood-A13-TESTPHASE.zip * -x "*.git*"
+          cd $GITHUB_WORKSPACE/AnyKernel3
+          rm -rf modules patch ramdisk LICENSE README.md
+          cp $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/Image .
+          DTBO=$(find $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot -name "dtbo.img" | head -n1)
+          if [ -n "$DTBO" ]; then cp "$DTBO" dtbo.img; else find $GITHUB_WORKSPACE/kernel_src/out -name "*.dtbo" -exec cat {} + > dtbo.img; fi
+          DTB=$(find $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot -name "*yupik*.dtb" | head -n1)
+          if [ -n "$DTB" ]; then cp "$DTB" dtb; else cat $(find $GITHUB_WORKSPACE/kernel_src/out/arch/arm64/boot/dts -name "*.dtb" | sort) > dtb; fi
+          printf 'Monster Scarlet redwood\nNeutron clang 24.0.0 + KSU + RTL8812AU\n' > banner
+          cat > anykernel.sh << 'EOF'
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+          ### AnyKernel setup
+          properties() { '
+          kernel.string=Monster Scarlet
+          kernel.revision=5.4
+          kernel.made=viktor95vs-svg
+          anykernel3.made=osm0sis @ xda-developers
+          kernel.compiler=Neutron clang 24.0.0
+          message.word=Thank you for installing Monster Scarlet
+          do.devicecheck=1
+          do.cleanup=1
+          device.name1=redwood
+          device.name2=redwoodin
+          device.name3=lisa
+          supported.versions=12-17
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; } # end properties
+          BLOCK=boot;
+          IS_SLOT_DEVICE=auto;
+          NO_BLOCK_DISPLAY=1;
+          . tools/ak3-core.sh;
+          dump_boot;
+          write_boot;
+          BLOCK=vendor_boot;
+          reset_ak;
+          split_boot;
+          flash_boot;
+          EOF
+          ls -lh
+          zip -r9 $GITHUB_WORKSPACE/Monster-redwood-A13-TESTPHASE.zip * -x "*.git*"
+          unzip -l $GITHUB_WORKSPACE/Monster-redwood-A13-TESTPHASE.zip
 
       - name: 7 Upload
         uses: actions/upload-artifact@v4
