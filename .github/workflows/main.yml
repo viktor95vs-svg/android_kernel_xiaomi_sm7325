@@ -1,4 +1,4 @@
-name: Rasputin
+name: build-kernel
 
 on:
   workflow_dispatch:
@@ -12,16 +12,17 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq git wget curl python3 make gcc bc bison flex libssl-dev libelf-dev cpio lz4 unzip xz-utils zstd
 
-      - name: 2 Clone Scarlet + ViP3R rtl8812au + KSU Fix
+      - name: 2 Clone Scarlet + ViP3R rtl8812au + KSU UAPI 7
         run: |
           git clone --depth=1 -b main https://github.com/viktor95vs-svg/scarlet_xiaomi_sm7325.git $GITHUB_WORKSPACE/kernel_src
           cd $GITHUB_WORKSPACE/kernel_src && git log --oneline -1
-          grep -rn "KSU_VERSION" drivers/kernelsu/Kbuild drivers/kernelsu/Makefile 2>/dev/null || true
-          sed -i -E 's/(KSU_VERSION[^0-9]*)[0-9]{5}/\132767/g; s/32799/32767/g' drivers/kernelsu/Kbuild drivers/kernelsu/Makefile 2>/dev/null || true
-          grep -rn "32767" drivers/kernelsu/ 2>/dev/null | head -n 20 || true
-          grep -rn "32767-6" drivers/kernelsu/ 2>/dev/null || true
-          grep -rl "32767-6" drivers/kernelsu/ 2>/dev/null | xargs -r sed -i 's/32767-6/32767-7/g'
-          grep -rn "32767-7" drivers/kernelsu/ 2>/dev/null || true
+          grep -rn "KSU_VERSION" drivers/kernelsu/Makefile 2>/dev/null || true
+          rm -rf drivers/kernelsu KernelSU
+          sed -i '/kernelsu/d' drivers/Makefile || true
+          sed -i '/kernelsu/d' drivers/Kconfig || true
+          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s main
+          grep -rn "UAPI_VERSION\|KSU_VERSION" drivers/kernelsu/ 2>/dev/null | head -n 20 || true
+          cat drivers/kernelsu/Kconfig
           rm -rf drivers/net/wireless/rtl8812au
           git clone --depth=1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
           printf 'config RTL8812AU\n\tbool "Realtek 8812AU USB WiFi (ViP3R v5.6.4.2)"\n\tdepends on USB && CFG80211\n\tdefault y\n\nconfig 88XXAU\n\tbool\n\tdepends on RTL8812AU\n\tdefault y\n' > drivers/net/wireless/rtl8812au/Kconfig
@@ -48,10 +49,11 @@ jobs:
           export KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types"
           make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" vendor/xiaomi-qgki_defconfig
           scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/redwood.config
-          scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_LTO_CLANG -d CONFIG_LTO_NONE -d CONFIG_THINLTO -e CONFIG_USB -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_PACKET -e CONFIG_RTL8812AU -e CONFIG_88XXAU -d CONFIG_LOCALVERSION_AUTO --set-str CONFIG_LOCALVERSION "-Putin-v1"
+          scripts/config --file out/.config -e CONFIG_KSU -e CONFIG_KPROBES -e CONFIG_HAVE_KPROBES -e CONFIG_KPROBE_EVENTS -e CONFIG_EXT4_FS -e CONFIG_OVERLAY_FS -e CONFIG_LTO_CLANG -d CONFIG_LTO_NONE -d CONFIG_THINLTO -e CONFIG_USB -e CONFIG_CFG80211 -e CONFIG_MAC80211 -e CONFIG_PACKET -e CONFIG_RTL8812AU -e CONFIG_88XXAU -d CONFIG_LOCALVERSION_AUTO --set-str CONFIG_LOCALVERSION "-Putin-v1"
           yes "" | make -j$(nproc) O=out ARCH=arm64 CC=clang CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS" olddefconfig
-          grep -E "CONFIG_KSU=|CONFIG_LTO_CLANG=|CONFIG_RTL8812AU=|CONFIG_LOCALVERSION=" out/.config
+          grep -E "CONFIG_KSU=|CONFIG_KPROBES=|CONFIG_EXT4_FS=|CONFIG_LTO_CLANG=|CONFIG_RTL8812AU=|CONFIG_LOCALVERSION=" out/.config
           grep -q "CONFIG_RTL8812AU=y" out/.config
+          grep -q "CONFIG_KSU=y" out/.config
           make -j$(nproc) O=out ARCH=arm64 Image dtbs CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 KCFLAGS="$KCFLAGS"
           ls -lh out/arch/arm64/boot/Image*
           strings out/arch/arm64/boot/Image | grep -m1 "Linux version"
