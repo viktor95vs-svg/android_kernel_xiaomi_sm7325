@@ -23,6 +23,8 @@ jobs:
           curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s main
           grep -rn "UAPI_VERSION\|KSU_VERSION" drivers/kernelsu/ 2>/dev/null | head -n 20 || true
           cat drivers/kernelsu/Kconfig
+          grep -rl "linux/pgtable.h" drivers/kernelsu/ 2>/dev/null | xargs -r sed -i 's|linux/pgtable.h|asm/pgtable.h|g'
+          grep -rn "pgtable.h" drivers/kernelsu/ 2>/dev/null | head -n 20 || true
           rm -rf drivers/net/wireless/rtl8812au
           git clone --depth=1 -b v5.6.4.2 https://github.com/ViP3R-KERNELs/rtl8812au.git drivers/net/wireless/rtl8812au
           printf 'config RTL8812AU\n\tbool "Realtek 8812AU USB WiFi (ViP3R v5.6.4.2)"\n\tdepends on USB && CFG80211\n\tdefault y\n\nconfig 88XXAU\n\tbool\n\tdepends on RTL8812AU\n\tdefault y\n' > drivers/net/wireless/rtl8812au/Kconfig
